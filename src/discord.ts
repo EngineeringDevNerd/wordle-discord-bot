@@ -10,6 +10,10 @@ export const InteractionType = {
 export const ResponseType = {
   PONG: 1,
   CHANNEL_MESSAGE: 4,
+  /** "Bot is thinking..." while we finish the work. */
+  DEFERRED_CHANNEL_MESSAGE: 5,
+  /** Acknowledge a button press now, edit the message later. */
+  DEFERRED_UPDATE_MESSAGE: 6,
   UPDATE_MESSAGE: 7,
 } as const;
 
@@ -118,20 +122,34 @@ export function updateMessage(content: string, components: unknown[] = []): Resp
   });
 }
 
-/** Post an extra message after the main reply (e.g. a public "I finished!" note). */
-export async function followUp(i: Interaction, content: string, ephemeral = false): Promise<void> {
-  const url = `https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}`;
+/** Call Discord's webhook API for this interaction. Errors are logged, never thrown. */
+async function webhook(i: Interaction, method: "POST" | "PATCH", path: string, body: MessageBody): Promise<void> {
+  const url = `https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}${path}`;
   try {
     const res = await fetch(url, {
-      method: "POST",
+      method,
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ content, flags: ephemeral ? EPHEMERAL : undefined, allowed_mentions: NO_PINGS }),
+      body: JSON.stringify({ allowed_mentions: NO_PINGS, ...body }),
     });
-    if (!res.ok) console.error("Follow-up failed", res.status, await res.text());
+    if (!res.ok) console.error(`Discord ${method} ${path || "/"} failed`, res.status, await res.text());
   } catch (err) {
-    // A missed announcement shouldn't break the game.
-    console.error("Follow-up failed", err);
+    // A missed message shouldn't break the game.
+    console.error(`Discord ${method} ${path || "/"} failed`, err);
   }
+}
+
+/** Post an extra message after the main reply (e.g. a public "I finished!" note). */
+export function followUp(i: Interaction, content: string, ephemeral = false): Promise<void> {
+  return sendFollowUp(i, { content, flags: ephemeral ? EPHEMERAL : undefined });
+}
+
+export function sendFollowUp(i: Interaction, body: MessageBody): Promise<void> {
+  return webhook(i, "POST", "", body);
+}
+
+/** Replace the original reply (or, for a button press, the message the button is on). */
+export function editOriginal(i: Interaction, body: MessageBody): Promise<void> {
+  return webhook(i, "PATCH", "/messages/@original", body);
 }
 
 export function button(customId: string, label: string, style: 1 | 2 | 3 | 4 = 1) {
