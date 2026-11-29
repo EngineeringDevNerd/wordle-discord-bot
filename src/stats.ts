@@ -10,7 +10,7 @@ import { MAX_GUESSES } from "./game";
 /** One finished daily game for one player. */
 export interface DailyResult {
   userId: string;
-  /** UTC day of the daily word, YYYY-MM-DD. */
+  /** Day of the daily word, YYYY-MM-DD, in the bot's time zone. */
   day: string;
   won: boolean;
   guesses: number;
@@ -48,7 +48,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const dayNumber = (day: string) => Math.round(Date.parse(`${day}T00:00:00Z`) / DAY_MS);
 
 /**
- * Work out one player's stats. `today` is the current UTC day. A streak is
+ * Work out one player's stats. `today` is the current day in the bot's time zone. A streak is
  * wins on back-to-back days. It stays alive until you miss a whole day, so a
  * streak through yesterday still counts while today's word is unplayed.
  */

@@ -1,7 +1,7 @@
 // What the bot does for each slash command and button press.
 
 import {
-  MAX_GUESSES, dailyWord, dayKey, formatDuration, hardModeProblem, isPlaying, isSolved, normalizeGuess, randomWord,
+  MAX_GUESSES, dailyWord, dayKey, formatDuration, timeZoneLabel, hardModeProblem, isPlaying, isSolved, normalizeGuess, randomWord,
   rankVs, renderBoard, renderKeyboard, renderShareGrid, validateGuess, type Guess,
 } from "./game";
 import { STALE_MS, Store, TEAM, type Board, type Game, type Mode } from "./db";
@@ -16,6 +16,8 @@ export interface Ctx {
   store: Store;
   interaction: Interaction;
   dailySalt: string;
+  /** The time zone whose midnight starts a new daily word, like "America/Chicago". */
+  timeZone: string;
   /**
    * Run something after we've answered Discord (follow-up messages). It must
    * wait until our reply is out: if the reply was deferred, Discord would use
@@ -94,7 +96,7 @@ export async function handleCommand(ctx: Ctx): Promise<Reply> {
       return endGame(ctx);
     case "help":
     default:
-      return reply(HELP, { ephemeral: true });
+      return reply(help(ctx.timeZone), { ephemeral: true });
   }
 }
 
@@ -107,13 +109,16 @@ export async function handleComponent(ctx: Ctx): Promise<Reply> {
 
 // ---------- Starting games ----------
 
+/** Today's date (YYYY-MM-DD) in the bot's time zone. */
+const today = (ctx: Ctx) => dayKey(new Date(ctx.now), ctx.timeZone);
+
 interface Setup {
   source: "daily" | "random";
   hard: boolean;
 }
 
 function newGame(ctx: Ctx, mode: Mode, { source, hard }: Setup, status: Game["status"]): Game {
-  const day = dayKey(new Date(ctx.now));
+  const day = today(ctx);
   return {
     id: crypto.randomUUID(),
     mode,
@@ -154,7 +159,7 @@ async function startSolo(ctx: Ctx, setup: Setup): Promise<Reply> {
       ephemeral: true,
     });
   }
-  if (setup.source === "daily" && (await ctx.store.hasPlayedDailySolo(user.id, dayKey(new Date(ctx.now))))) {
+  if (setup.source === "daily" && (await ctx.store.hasPlayedDailySolo(user.id, today(ctx)))) {
     return reply("You've already played today's daily word. Try `/wordy solo word:Random` for a fresh one.", {
       ephemeral: true,
     });
@@ -466,7 +471,7 @@ async function endGame(ctx: Ctx): Promise<Reply> {
 async function showStats(ctx: Ctx, playerId?: string): Promise<Reply> {
   const me = getUser(ctx.interaction).id;
   const userId = playerId || me;
-  const stats = playerStats(userId, await ctx.store.dailyResultsFor(userId), dayKey(new Date(ctx.now)));
+  const stats = playerStats(userId, await ctx.store.dailyResultsFor(userId), today(ctx));
   if (!stats.played) {
     const who = userId === me ? "You haven't" : `<@${userId}> hasn't`;
     return reply(`${who} finished a daily game yet. Stats count the daily word in solo and vs games.`, { ephemeral: true });
@@ -502,7 +507,7 @@ async function showLeaderboard(ctx: Ctx, requested: Ranking): Promise<Reply> {
   if (!guildId) return reply("The leaderboard only works in a server.", { ephemeral: true });
   const by: Ranking = requested in RANKING_NAME ? requested : "win";
 
-  const stats = allPlayerStats(await ctx.store.dailyResultsInServer(guildId), dayKey(new Date(ctx.now)));
+  const stats = allPlayerStats(await ctx.store.dailyResultsInServer(guildId), today(ctx));
   const ranked = rankPlayers(stats, by);
   const title = `🏆 **Leaderboard: ${RANKING_NAME[by]}** (daily word, solo and vs)`;
   const needs =
@@ -524,7 +529,7 @@ async function showLeaderboard(ctx: Ctx, requested: Ranking): Promise<Reply> {
   return reply(lines(title, rows.join("\n"), footer));
 }
 
-const HELP = `**How to play Wordy**
+const help = (timeZone: string) => `**How to play Wordy**
 Guess the hidden 5-letter word in ${MAX_GUESSES} tries. After each guess:
 🟩 right letter, right spot · 🟨 in the word, wrong spot · ⬛ not in the word
 
@@ -538,7 +543,7 @@ Guess the hidden 5-letter word in ${MAX_GUESSES} tries. After each guess:
 \`/stats\`: your daily-word stats (add \`player:\` to see someone else's)
 \`/leaderboard\`: this server's top players by win %, streak, or average guesses
 
-Add \`word:Random\` to any start command for a random word. The default is the daily word, which is the same for everyone each day (UTC).
+Add \`word:Random\` to any start command for a random word. The default is the daily word, which is the same for everyone and changes at midnight ${timeZoneLabel(timeZone)}.
 Add \`hard:True\` for hard mode: letters you've found must be used in every later guess.
 Stats and the leaderboard count your first finished daily word each day, in solo or vs. Random words and collab games don't count.
 If you're in more than one game, \`/guess\` goes to your vs game first, then your solo game, then the channel's collab game.`;

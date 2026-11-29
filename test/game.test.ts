@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyWord, hardModeProblem, rankVs, scoreGuess, validateGuess, renderBoard, formatDuration } from "../src/game";
+import { checkTimeZone, dailyWord, dayKey, hardModeProblem, timeZoneLabel, rankVs, scoreGuess, validateGuess, renderBoard, formatDuration } from "../src/game";
 import { ANSWERS, ALLOWED } from "../src/words";
 
 describe("scoreGuess", () => {
@@ -91,5 +91,31 @@ describe("hardModeProblem", () => {
 
   it("allows anything on the first guess", () => {
     expect(hardModeProblem("zzzzz", [], "grape")).toBeNull();
+  });
+});
+
+describe("dayKey", () => {
+  it("rolls over at midnight in the bot's time zone, not UTC", () => {
+    // 11 PM Central on Nov 28 is already Nov 29 in UTC.
+    expect(dayKey(new Date("2026-11-29T05:00:00Z"), "America/Chicago")).toBe("2026-11-28");
+    expect(dayKey(new Date("2026-11-29T05:59:59Z"), "America/Chicago")).toBe("2026-11-28");
+    expect(dayKey(new Date("2026-11-29T06:00:00Z"), "America/Chicago")).toBe("2026-11-29");
+    expect(dayKey(new Date("2026-11-29T05:00:00Z"))).toBe("2026-11-29");
+  });
+
+  it("follows daylight saving time", () => {
+    // Central is UTC-5 in summer, so midnight is 05:00 UTC.
+    expect(dayKey(new Date("2026-07-01T04:59:59Z"), "America/Chicago")).toBe("2026-06-30");
+    expect(dayKey(new Date("2026-07-01T05:00:00Z"), "America/Chicago")).toBe("2026-07-01");
+  });
+
+  it("falls back to UTC for a bad time zone name", () => {
+    expect(checkTimeZone("Not/AZone")).toBe("UTC");
+    expect(checkTimeZone(undefined)).toBe("America/Chicago");
+    expect(checkTimeZone("Europe/London")).toBe("Europe/London");
+  });
+
+  it("names the time zone for the help text", () => {
+    expect(timeZoneLabel("America/Chicago")).toBe("Central Time");
   });
 });

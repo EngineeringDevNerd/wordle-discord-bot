@@ -77,9 +77,49 @@ export function hardModeProblem(guess: string, previous: Guess[], answer: string
   return null;
 }
 
-/** The UTC calendar day as YYYY-MM-DD. Everyone shares the same daily word for a given day. */
-export function dayKey(now: Date = new Date()): string {
-  return now.toISOString().slice(0, 10);
+export const DEFAULT_TIME_ZONE = "America/Chicago";
+
+// Building a formatter is slow-ish, so keep one per time zone.
+const dayFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** Check a time zone name like "America/Chicago". Falls back to UTC if it's not a real one. */
+export function checkTimeZone(timeZone: string | undefined): string {
+  const tz = timeZone?.trim() || DEFAULT_TIME_ZONE;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz;
+  } catch {
+    console.error(`"${tz}" isn't a time zone name, using UTC. Use a name like America/Chicago.`);
+    return "UTC";
+  }
+}
+
+/**
+ * The calendar day as YYYY-MM-DD in the bot's time zone. Everyone shares the
+ * same daily word for a given day, and it changes at midnight in that zone
+ * (daylight saving time is handled automatically).
+ */
+export function dayKey(now: Date = new Date(), timeZone = "UTC"): string {
+  let fmt = dayFormatters.get(timeZone);
+  if (!fmt) {
+    // en-CA formats dates as YYYY-MM-DD.
+    fmt = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" });
+    dayFormatters.set(timeZone, fmt);
+  }
+  return fmt.format(now);
+}
+
+/** A friendly name for a time zone, like "Central Time". */
+export function timeZoneLabel(timeZone: string): string {
+  if (timeZone === "UTC") return "UTC";
+  try {
+    const part = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longGeneric" })
+      .formatToParts(new Date())
+      .find((p) => p.type === "timeZoneName");
+    return part?.value ?? timeZone;
+  } catch {
+    return timeZone;
+  }
 }
 
 /** Small, fast string hash (FNV-1a). Good enough to spread days across the list. */

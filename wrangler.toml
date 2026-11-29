@@ -2,6 +2,13 @@ name = "wordle-discord-bot"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 
+# The daily word changes at midnight in this time zone (daylight saving time is
+# handled automatically). Use a name from the list at
+# https://en.wikipedia.org/wiki/List_of_tz_database_time_zones, like
+# America/New_York or Europe/London.
+[vars]
+DAILY_TIME_ZONE = "America/Chicago"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "wordle"
