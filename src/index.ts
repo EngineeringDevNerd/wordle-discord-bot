@@ -4,6 +4,7 @@ import { Store } from "./db";
 import { InteractionType, ResponseType, json, reply, verifySignature, type Interaction } from "./discord";
 import { handleCommand, handleComponent, type Ctx } from "./handlers";
 import { respondInTime } from "./respond";
+import { checkTimeZone } from "./game";
 
 export interface Env {
   DB: D1Database;
@@ -11,6 +12,8 @@ export interface Env {
   DISCORD_PUBLIC_KEY: string;
   /** Optional. Any random text. Changes the daily word sequence so it can't be predicted from the code. */
   DAILY_SALT?: string;
+  /** Time zone whose midnight starts a new daily word, from wrangler.toml. Default America/Chicago. */
+  DAILY_TIME_ZONE?: string;
 }
 
 export default {
@@ -42,6 +45,7 @@ export default {
       store: new Store(env.DB),
       interaction,
       dailySalt: env.DAILY_SALT ?? "",
+      timeZone: checkTimeZone(env.DAILY_TIME_ZONE),
       later: (task) => queued.push(task),
       now: Date.now(),
     };

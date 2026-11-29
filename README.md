@@ -10,7 +10,7 @@ Every game gives you **6 guesses**. Run out and you lose.
 
 The bot draws your board as a picture with big colored tiles, with the keyboard underneath showing which letters you've used. Letters you've already found in the right spot are outlined in green in your next row as a reminder.
 
-Each game uses either the **daily word** (the same word for everyone that day, UTC) or a **random word**.
+Each game uses either the **daily word** (the same word for everyone that day) or a **random word**. A new daily word starts at midnight Central Time. You can change that, see [Changing the time zone](#changing-the-time-zone).
 
 The bot runs on Cloudflare Workers and stores games in Cloudflare D1. Both are free for a bot this size.
 
@@ -194,6 +194,19 @@ npm run deploy
 The folder, the Cloudflare Worker and the database still use the bot's old name (`wordle-discord-bot` and `wordle`). That's on purpose: renaming them would change the bot's web address and lose its data.
 
 If the update changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too. The pull request will say when that's needed.
+
+## Changing the time zone
+
+The daily word, the once-a-day limit, and stats streaks all roll over at midnight in one time zone, set in `wrangler.toml`:
+
+```toml
+[vars]
+DAILY_TIME_ZONE = "America/Chicago"
+```
+
+Change it to any name from the [time zone list](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) (for example `America/New_York` or `Europe/London`), then run `npm run deploy`. Daylight saving time is handled automatically. Since everyone shares one daily word, pick the zone most of your players are in.
+
+On the day you switch, anyone who already played that evening's word may see the same word again the next morning. It only happens once.
 
 ## Troubleshooting
 
