@@ -1,21 +1,20 @@
 // What the bot does for each slash command and button press.
 
 import {
-  MAX_GUESSES, dailyWord, dayKey, formatDuration, isSolved, normalizeGuess, randomWord,
-  rankVs, renderBoard, renderKeyboard, renderPlayedRows, renderShareGrid, validateGuess, type EmojiIds, type Guess,
+  MAX_GUESSES, dailyWord, dayKey, formatDuration, isPlaying, isSolved, normalizeGuess, randomWord,
+  rankVs, renderBoard, renderKeyboard, renderShareGrid, validateGuess, type Guess,
 } from "./game";
 import { STALE_MS, Store, TEAM, type Board, type Game, type Mode } from "./db";
 import {
   button, canModerate, followUp, getChannelId, getUser, readOptions, reply, row, updateMessage,
-  type Interaction,
+  type FileUpload, type Interaction, type Reply,
 } from "./discord";
+import { boardPicture } from "./image";
 
 export interface Ctx {
   store: Store;
   interaction: Interaction;
   dailySalt: string;
-  /** Letter-tile emoji ids, or null if they haven't been uploaded. */
-  emoji: EmojiIds | null;
   /**
    * Run something after we've answered Discord (follow-up messages). It must
    * wait until our reply is out: if the reply was deferred, Discord would use
@@ -27,9 +26,50 @@ export interface Ctx {
 
 const MODE_NAME: Record<Mode, string> = { solo: "Solo", collab: "Collaborative", vs: "Vs" };
 
+// ---------- Drawing the board ----------
+
+interface DrawnBoard {
+  /** Text to show with the picture (or the whole board as text if drawing failed). */
+  text: string;
+  files?: FileUpload[];
+}
+
+/**
+ * The board as a picture. The keyboard is drawn under it while the game is
+ * still going. If drawing ever fails, fall back to the text board so the game
+ * keeps working.
+ */
+function drawBoard(guesses: Guess[], answer: string, opts: { showBy?: boolean; playedRowsOnly?: boolean } = {}): DrawnBoard {
+  const keyboard = isPlaying(guesses, answer) && !opts.playedRowsOnly;
+  try {
+    const data = boardPicture({ guesses, answer, keyboard, playedRowsOnly: opts.playedRowsOnly });
+    return { text: opts.showBy ? credits(guesses) : "", files: [{ name: "board.png", data }] };
+  } catch (err) {
+    console.error("Couldn't draw the board, sending text instead", err);
+    let text = renderBoard(guesses, answer, opts.showBy);
+    if (opts.playedRowsOnly) text = text.split("\n").slice(0, guesses.length).join("\n");
+    if (keyboard) text += `\n\n${renderKeyboard(guesses, answer)}`;
+    return { text };
+  }
+}
+
+/** Who made each guess on a shared board, in small text. */
+function credits(guesses: Guess[]): string {
+  if (!guesses.length) return "";
+  return `-# Guesses: ${guesses.map((g, n) => `${n + 1} <@${g.by}>`).join(" · ")}`;
+}
+
+/** Join message parts with blank lines, skipping empty ones. */
+const lines = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
+
+const left = (guesses: Guess[]) => {
+  const n = MAX_GUESSES - guesses.length;
+  return `${n} ${n === 1 ? "guess" : "guesses"} left.`;
+};
+
 // ---------- Routing ----------
 
-export async function handleCommand(ctx: Ctx): Promise<Response> {
+export async function handleCommand(ctx: Ctx): Promise<Reply> {
   const data = ctx.interaction.data ?? {};
   const { sub, values } = readOptions(data.options);
 
@@ -54,7 +94,7 @@ export async function handleCommand(ctx: Ctx): Promise<Response> {
   }
 }
 
-export async function handleComponent(ctx: Ctx): Promise<Response> {
+export async function handleComponent(ctx: Ctx): Promise<Reply> {
   const [action, gameId] = (ctx.interaction.data?.custom_id ?? "").split(":");
   if (action === "vs_join") return vsJoin(ctx, gameId);
   if (action === "vs_start") return vsStart(ctx, gameId);
@@ -91,7 +131,7 @@ function reveal(game: Game): string {
   return game.word_source === "daily" ? `||${w}||` : `**${w}**`;
 }
 
-async function startSolo(ctx: Ctx, source: "daily" | "random"): Promise<Response> {
+async function startSolo(ctx: Ctx, source: "daily" | "random"): Promise<Reply> {
   const user = getUser(ctx.interaction);
   const channelId = getChannelId(ctx.interaction);
 
@@ -109,14 +149,18 @@ async function startSolo(ctx: Ctx, source: "daily" | "random"): Promise<Response
 
   const game = newGame(ctx, "solo", source, "active");
   await ctx.store.createGame(game, user.id);
+  const board = drawBoard([], game.word);
   return reply(
-    `**Solo game started** (${wordLabel(game)}). Only you can see this board.\n` +
-      `Guess with \`/guess\`. You get ${MAX_GUESSES} tries.\n\n${renderBoard([], game.word, false, ctx.emoji)}`,
-    { ephemeral: true },
+    lines(
+      `**Solo game started** (${wordLabel(game)}). Only you can see this board.\n` +
+        `Guess with \`/guess\`. You get ${MAX_GUESSES} tries.`,
+      board.text,
+    ),
+    { ephemeral: true, files: board.files },
   );
 }
 
-async function startShared(ctx: Ctx, mode: "collab" | "vs", source: "daily" | "random"): Promise<Response> {
+async function startShared(ctx: Ctx, mode: "collab" | "vs", source: "daily" | "random"): Promise<Reply> {
   const user = getUser(ctx.interaction);
   const channelId = getChannelId(ctx.interaction);
 
@@ -138,9 +182,14 @@ async function startShared(ctx: Ctx, mode: "collab" | "vs", source: "daily" | "r
   if (mode === "collab") {
     const game = newGame(ctx, "collab", source, "active");
     await ctx.store.createGame(game, TEAM);
+    const board = drawBoard([], game.word, { showBy: true });
     return reply(
-      `**Collaborative game started** by <@${user.id}> (${wordLabel(game)}).\n` +
-        `Everyone here shares one board and ${MAX_GUESSES} guesses. Use \`/guess\` to play.\n\n${renderBoard([], game.word, false, ctx.emoji)}`,
+      lines(
+        `**Collaborative game started** by <@${user.id}> (${wordLabel(game)}).\n` +
+          `Everyone here shares one board and ${MAX_GUESSES} guesses. Use \`/guess\` to play.`,
+        board.text,
+      ),
+      { files: board.files },
     );
   }
 
@@ -164,7 +213,7 @@ function lobbyButtons(gameId: string) {
   return [row(button(`vs_join:${gameId}`, "Join", 3), button(`vs_start:${gameId}`, "Start", 1))];
 }
 
-async function vsJoin(ctx: Ctx, gameId: string): Promise<Response> {
+async function vsJoin(ctx: Ctx, gameId: string): Promise<Reply> {
   const user = getUser(ctx.interaction);
   const game = await ctx.store.getGame(gameId);
   if (!game || game.status !== "lobby") {
@@ -177,7 +226,7 @@ async function vsJoin(ctx: Ctx, gameId: string): Promise<Response> {
   return updateMessage(lobbyText(game, players), lobbyButtons(gameId));
 }
 
-async function vsStart(ctx: Ctx, gameId: string): Promise<Response> {
+async function vsStart(ctx: Ctx, gameId: string): Promise<Reply> {
   const user = getUser(ctx.interaction);
   const game = await ctx.store.getGame(gameId);
   if (!game || game.status !== "lobby") return reply("This game has already started or ended.", { ephemeral: true });
@@ -240,7 +289,7 @@ async function findTarget(ctx: Ctx): Promise<Target | string> {
   return "There's no game for you here. Start one with `/wordle solo`, `/wordle collab`, or `/wordle vs`.";
 }
 
-async function guess(ctx: Ctx, raw: string): Promise<Response> {
+async function guess(ctx: Ctx, raw: string): Promise<Reply> {
   const user = getUser(ctx.interaction);
   const target = await findTarget(ctx);
   if (typeof target === "string") return reply(target, { ephemeral: true });
@@ -265,47 +314,44 @@ async function guess(ctx: Ctx, raw: string): Promise<Response> {
   return afterVsGuess(ctx, game, guesses, status);
 }
 
-async function afterSoloGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Response> {
+async function afterSoloGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Reply> {
   const user = getUser(ctx.interaction);
-  const board = renderBoard(guesses, game.word, false, ctx.emoji);
-  if (status === "playing") {
-    return reply(`${board}\n\n${renderKeyboard(guesses, game.word, ctx.emoji)}`, { ephemeral: true });
-  }
+  const board = drawBoard(guesses, game.word);
+  if (status === "playing") return reply(lines(left(guesses), board.text), { ephemeral: true, files: board.files });
 
   await ctx.store.finishGame(game.id, ctx.now);
   const score = status === "won" ? `${guesses.length}/${MAX_GUESSES}` : `X/${MAX_GUESSES}`;
-  // A random word is nobody else's puzzle, so show the actual guesses and the
-  // answer. The daily word stays squares-only so nobody gets spoiled.
-  const share =
-    game.word_source === "random"
-      ? `${renderPlayedRows(guesses, game.word, ctx.emoji)}${status === "lost" ? `\nThe word was **${game.word.toUpperCase()}**.` : ""}`
-      : renderShareGrid(guesses, game.word);
-  ctx.later(() => followUp(ctx.interaction, `<@${user.id}> played the ${wordLabel(game)}: **${score}**\n${share}`));
+  const headline = `<@${user.id}> played the ${wordLabel(game)}: **${score}**`;
+  if (game.word_source === "random") {
+    // A random word is nobody else's puzzle, so show the actual guesses and the answer.
+    const played = drawBoard(guesses, game.word, { playedRowsOnly: true });
+    const answer = status === "lost" ? `The word was **${game.word.toUpperCase()}**.` : "";
+    ctx.later(() => followUp(ctx.interaction, lines(`${headline}\n${answer}`.trim(), played.text), { files: played.files }));
+  } else {
+    // The daily word stays squares-only so nobody gets spoiled.
+    ctx.later(() => followUp(ctx.interaction, `${headline}\n${renderShareGrid(guesses, game.word)}`));
+  }
   const result = status === "won" ? `🎉 You got it in ${guesses.length}!` : `Out of guesses. The word was **${game.word.toUpperCase()}**.`;
-  return reply(`${board}\n\n${result}`, { ephemeral: true });
+  return reply(lines(result, board.text), { ephemeral: true, files: board.files });
 }
 
-async function afterCollabGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Response> {
+async function afterCollabGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Reply> {
   const user = getUser(ctx.interaction);
-  const board = renderBoard(guesses, game.word, true, ctx.emoji);
-  if (status === "playing") {
-    return reply(`${board}\n\n${renderKeyboard(guesses, game.word, ctx.emoji)}\n${MAX_GUESSES - guesses.length} guesses left.`);
-  }
+  const board = drawBoard(guesses, game.word, { showBy: true });
+  if (status === "playing") return reply(`${left(guesses)}\n${board.text}`.trim(), { files: board.files });
 
   await ctx.store.finishGame(game.id, ctx.now);
   const result =
     status === "won"
       ? `🎉 Solved in **${guesses.length}/${MAX_GUESSES}**! <@${user.id}> landed the winning guess.`
       : `Out of guesses. The word was ${reveal(game)}.`;
-  return reply(`${board}\n\n${result}`);
+  return reply(lines(result, board.text), { files: board.files });
 }
 
-async function afterVsGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Response> {
+async function afterVsGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Reply> {
   const user = getUser(ctx.interaction);
-  const board = renderBoard(guesses, game.word, false, ctx.emoji);
-  if (status === "playing") {
-    return reply(`${board}\n\n${renderKeyboard(guesses, game.word, ctx.emoji)}`, { ephemeral: true });
-  }
+  const board = drawBoard(guesses, game.word);
+  if (status === "playing") return reply(lines(left(guesses), board.text), { ephemeral: true, files: board.files });
 
   const elapsed = formatDuration(ctx.now - (game.started_at ?? game.created_at));
   const note =
@@ -324,9 +370,8 @@ async function afterVsGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Boar
   });
 
   const result = status === "won" ? `🎉 You got it in ${guesses.length} (${elapsed})!` : `Out of guesses. The word was **${game.word.toUpperCase()}**.`;
-  return reply(`${board}\n\n${result}\n${allDone ? "That's everyone. Results are coming up." : "Waiting on the other players."}`, {
-    ephemeral: true,
-  });
+  const waiting = allDone ? "That's everyone. Results are coming up." : "Waiting on the other players.";
+  return reply(lines(`${result}\n${waiting}`, board.text), { ephemeral: true, files: board.files });
 }
 
 export function vsResults(game: Game, boards: Board[]): string {
@@ -354,18 +399,18 @@ export function vsResults(game: Game, boards: Board[]): string {
 
 // ---------- Board and end ----------
 
-async function showBoard(ctx: Ctx): Promise<Response> {
+async function showBoard(ctx: Ctx): Promise<Reply> {
   const target = await findTarget(ctx);
   if (typeof target === "string") return reply(target, { ephemeral: true });
   const { game, board } = target;
-  return reply(
-    `**${MODE_NAME[game.mode]} game** (${wordLabel(game)})\n\n${renderBoard(board.guesses, game.word, game.mode === "collab", ctx.emoji)}\n\n` +
-      renderKeyboard(board.guesses, game.word, ctx.emoji),
-    { ephemeral: true },
-  );
+  const drawn = drawBoard(board.guesses, game.word, { showBy: game.mode === "collab" });
+  return reply(`**${MODE_NAME[game.mode]} game** (${wordLabel(game)}). ${left(board.guesses)}\n${drawn.text}`.trim(), {
+    ephemeral: true,
+    files: drawn.files,
+  });
 }
 
-async function endGame(ctx: Ctx): Promise<Response> {
+async function endGame(ctx: Ctx): Promise<Reply> {
   const user = getUser(ctx.interaction);
   const channelId = getChannelId(ctx.interaction);
 

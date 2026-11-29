@@ -2,11 +2,13 @@
 
 Play Wordle in your Discord server with slash commands. Three ways to play:
 
-- **Solo**: your own private game. Only you see your board. When you finish, the bot posts your colored squares (no letters) so others can see how you did.
+- **Solo**: your own private game. Only you see your board. When you finish, the bot posts your result for everyone. For the daily word that's colored squares only, so nobody gets spoiled. For a random word it shows your actual guesses.
 - **Collaborative**: everyone in the channel guesses on one shared board.
 - **Vs**: any number of players race on the same word, each on a private board. Fewest guesses wins. If players tie on guesses, the fastest solve wins.
 
 Every game gives you **6 guesses**. Run out and you lose.
+
+The bot draws your board as a picture with big colored tiles, just like real Wordle, with the keyboard underneath showing which letters you've used. Letters you've already found in the right spot are outlined in green in your next row as a reminder.
 
 Each game uses either the **daily word** (the same word for everyone that day, UTC) or a **random word**.
 
@@ -158,26 +160,6 @@ You should see `Registered 2 commands to server ...`.
 
 Leaving out `DISCORD_GUILD_ID` registers the commands for every server the bot is in, but they can take up to an hour to show up the first time. Use the server ID while you're testing.
 
-### Step 7b: Add the colored letter tiles
-
-The board and keyboard are drawn with colored letter tiles, like real Wordle. The tile images are in the `emoji` folder, and this command uploads them to your Discord app and tells the bot about them. It uses the Application ID from `package.json`, so you only need the bot token.
-
-On a **Mac or Linux**:
-
-```sh
-DISCORD_TOKEN="your-bot-token" npm run emoji
-```
-
-On **Windows PowerShell**:
-
-```powershell
-$env:DISCORD_TOKEN="your-bot-token"; npm run emoji
-```
-
-It uploads 105 tiles (this takes a minute), then saves their ids as the `EMOJI_IDS` secret. You should see `Done!` at the end. Running it again is safe.
-
-These are "app emojis": they belong to the bot and don't use any of your server's emoji slots. If you skip this step, the bot still works and draws the board with plain squares and text instead.
-
 ### Step 8: Play
 
 In any channel, type `/wordle solo`. You should see an empty board. Then try `/guess crane`.
@@ -188,7 +170,7 @@ In any channel, type `/wordle solo`. You should see an empty board. Then try `/g
 
 After changing the code, run `npm run deploy` again.
 
-If you changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too. If you added or changed tiles in the `emoji` folder, run `npm run emoji` from Step 7b again.
+If you changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too.
 
 ## Troubleshooting
 
@@ -221,16 +203,16 @@ Discord sends each slash command to your Worker's web address as an HTTP request
 src/
   index.ts      Receives requests from Discord and checks signatures
   handlers.ts   What each command and button does
-  game.ts       Scoring, the daily word, drawing boards, vs ranking
+  game.ts       Scoring, the daily word, text boards, vs ranking
+  image.ts      Draws the board and keyboard as a picture
+  glyphs.ts     Pre-drawn letter shapes for the picture (generated)
   db.ts         Database reads and writes
   discord.ts    Small helpers for Discord's API
   words.ts      Answer list and allowed guesses
   respond.ts    Makes sure Discord always gets an answer within 3 seconds
 scripts/
   register-commands.mjs   Registers the slash commands with Discord
-  upload-emoji.mjs        Uploads the letter tiles (npm run emoji)
-  make-tiles.py           Redraws the tile images (only if you want to restyle them)
-emoji/          The letter tile images
+  make-glyphs.py          Redraws the letter shapes in glyphs.ts (only if you want a different font)
 schema.sql      Database tables
 ```
 

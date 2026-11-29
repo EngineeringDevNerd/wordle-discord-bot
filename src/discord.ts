@@ -55,6 +55,7 @@ export interface MessageBody {
   flags?: number;
   components?: unknown[];
   allowed_mentions?: { parse: string[] };
+  attachments?: unknown[];
 }
 
 export function getUser(i: Interaction): DiscordUser {
@@ -97,14 +98,49 @@ export function readOptions(options: CommandOption[] | undefined): {
 // Mentions show up as names but never ping anyone.
 const NO_PINGS = { parse: [] as string[] };
 
+/** A file to attach to a message, such as the board picture. */
+export interface FileUpload {
+  name: string;
+  data: Uint8Array;
+}
+
+/** What a handler wants to send back. Turned into an HTTP response by `toResponse`. */
+export interface Reply {
+  type: number;
+  data?: MessageBody;
+  files?: FileUpload[];
+}
+
 export function json(body: unknown): Response {
   return new Response(JSON.stringify(body), {
     headers: { "content-type": "application/json" },
   });
 }
 
-export function reply(content: string, opts: { ephemeral?: boolean; components?: unknown[] } = {}): Response {
-  return json({
+/**
+ * Discord takes files as multipart form data: the message as JSON in
+ * `payload_json`, then each file as `files[n]`, listed in `attachments`.
+ */
+function withFiles(payload: Record<string, unknown>, target: Record<string, unknown>, files: FileUpload[]): FormData {
+  target.attachments = files.map((f, id) => ({ id, filename: f.name }));
+  const form = new FormData();
+  form.append("payload_json", JSON.stringify(payload));
+  files.forEach((f, n) => form.append(`files[${n}]`, new Blob([f.data], { type: "image/png" }), f.name));
+  return form;
+}
+
+export function toResponse(r: Reply): Response {
+  const body: Record<string, unknown> = { type: r.type };
+  if (r.data) body.data = { ...r.data };
+  if (!r.files?.length) return json(body);
+  return new Response(withFiles(body, (body.data ??= {}) as Record<string, unknown>, r.files));
+}
+
+export function reply(
+  content: string,
+  opts: { ephemeral?: boolean; components?: unknown[]; files?: FileUpload[] } = {},
+): Reply {
+  return {
     type: ResponseType.CHANNEL_MESSAGE,
     data: {
       content,
@@ -112,25 +148,34 @@ export function reply(content: string, opts: { ephemeral?: boolean; components?:
       components: opts.components,
       allowed_mentions: NO_PINGS,
     },
-  });
+    files: opts.files,
+  };
 }
 
-export function updateMessage(content: string, components: unknown[] = []): Response {
-  return json({
+export function updateMessage(content: string, components: unknown[] = []): Reply {
+  return {
     type: ResponseType.UPDATE_MESSAGE,
     data: { content, components, allowed_mentions: NO_PINGS },
-  });
+  };
 }
 
 /** Call Discord's webhook API for this interaction. Errors are logged, never thrown. */
-async function webhook(i: Interaction, method: "POST" | "PATCH", path: string, body: MessageBody): Promise<void> {
+async function webhook(
+  i: Interaction,
+  method: "POST" | "PATCH",
+  path: string,
+  body: MessageBody,
+  files: FileUpload[] = [],
+): Promise<void> {
   const url = `https://discord.com/api/v10/webhooks/${i.application_id}/${i.token}${path}`;
+  const payload: Record<string, unknown> = { allowed_mentions: NO_PINGS, ...body };
   try {
-    const res = await fetch(url, {
-      method,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ allowed_mentions: NO_PINGS, ...body }),
-    });
+    const res = await fetch(
+      url,
+      files.length
+        ? { method, body: withFiles(payload, payload, files) }
+        : { method, headers: { "content-type": "application/json" }, body: JSON.stringify(payload) },
+    );
     if (!res.ok) console.error(`Discord ${method} ${path || "/"} failed`, res.status, await res.text());
   } catch (err) {
     // A missed message shouldn't break the game.
@@ -139,17 +184,17 @@ async function webhook(i: Interaction, method: "POST" | "PATCH", path: string, b
 }
 
 /** Post an extra message after the main reply (e.g. a public "I finished!" note). */
-export function followUp(i: Interaction, content: string, ephemeral = false): Promise<void> {
-  return sendFollowUp(i, { content, flags: ephemeral ? EPHEMERAL : undefined });
+export function followUp(i: Interaction, content: string, opts: { ephemeral?: boolean; files?: FileUpload[] } = {}): Promise<void> {
+  return sendFollowUp(i, { content, flags: opts.ephemeral ? EPHEMERAL : undefined }, opts.files);
 }
 
-export function sendFollowUp(i: Interaction, body: MessageBody): Promise<void> {
-  return webhook(i, "POST", "", body);
+export function sendFollowUp(i: Interaction, body: MessageBody, files?: FileUpload[]): Promise<void> {
+  return webhook(i, "POST", "", body, files);
 }
 
 /** Replace the original reply (or, for a button press, the message the button is on). */
-export function editOriginal(i: Interaction, body: MessageBody): Promise<void> {
-  return webhook(i, "PATCH", "/messages/@original", body);
+export function editOriginal(i: Interaction, body: MessageBody, files?: FileUpload[]): Promise<void> {
+  return webhook(i, "PATCH", "/messages/@original", body, files);
 }
 
 export function button(customId: string, label: string, style: 1 | 2 | 3 | 4 = 1) {

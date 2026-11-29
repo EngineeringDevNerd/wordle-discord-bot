@@ -81,9 +81,8 @@ export function randomWord(): string {
 
 // ---------- Rendering ----------
 //
-// Boards and the keyboard are drawn with colored letter tiles (custom emoji the
-// bot owns; see scripts/upload-emoji.mjs). If the tiles haven't been uploaded,
-// everything falls back to plain squares and text.
+// The main board is drawn as a picture (see image.ts). These text versions are
+// used for spoiler-free share grids, and as a fallback if drawing ever fails.
 
 const SQUARE: Record<Mark, string> = { correct: "🟩", present: "🟨", absent: "⬛" };
 
@@ -94,34 +93,14 @@ export interface Guess {
   at: number;
 }
 
-/** Tile name -> emoji id, e.g. { "a_g": "1234…", "blank": "5678…" }. */
-export type EmojiIds = Record<string, string>;
-
-type TileState = Mark | "unused";
-const TILE_STATE: Record<TileState, string> = { unused: "u", absent: "x", present: "y", correct: "g" };
 export const KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
-
-export function tileNames(): string[] {
-  const names = ["blank"];
-  for (const ch of "abcdefghijklmnopqrstuvwxyz") for (const st of Object.values(TILE_STATE)) names.push(`${ch}_${st}`);
-  return names;
-}
-
-/** True if every tile has been uploaded, so we can draw with them. */
-export function hasAllTiles(ids: EmojiIds | null): ids is EmojiIds {
-  return !!ids && tileNames().every((n) => ids[n]);
-}
-
-function tile(ids: EmojiIds, name: string): string {
-  return `<:${name}:${ids[name]}>`;
-}
-
-function letterTile(ids: EmojiIds, ch: string, state: TileState): string {
-  return tile(ids, `${ch}_${TILE_STATE[state]}`);
-}
 
 export function isSolved(guesses: Guess[], answer: string): boolean {
   return guesses.some((g) => g.word === answer);
+}
+
+export function isPlaying(guesses: Guess[], answer: string): boolean {
+  return !isSolved(guesses, answer) && guesses.length < MAX_GUESSES;
 }
 
 export function squares(guess: string, answer: string): string {
@@ -140,14 +119,10 @@ export function knownGreens(guesses: Guess[], answer: string): (string | null)[]
 }
 
 /**
- * The full board: one row per guess, then (while the game is still going) a
- * row with the green letters found so far already in place, then empty rows.
- * Set `showBy` in collaborative mode to credit each guess.
+ * Text board: one row per guess (squares plus letters), then while the game is
+ * going a row with the green letters found so far, then empty rows.
  */
-export function renderBoard(guesses: Guess[], answer: string, showBy = false, emoji: EmojiIds | null = null): string {
-  const tiles = hasAllTiles(emoji) ? emoji : null;
-  if (tiles) return renderTileBoard(guesses, answer, showBy, tiles);
-
+export function renderBoard(guesses: Guess[], answer: string, showBy = false): string {
   const lines = guesses.map((g) => {
     const who = showBy ? `  <@${g.by}>` : "";
     const letters = g.word.toUpperCase().split("").join(" ");
@@ -163,40 +138,6 @@ export function renderBoard(guesses: Guess[], answer: string, showBy = false, em
   }
   while (lines.length < MAX_GUESSES) lines.push("⬜⬜⬜⬜⬜");
   return lines.join("\n");
-}
-
-function isPlaying(guesses: Guess[], answer: string): boolean {
-  return !isSolved(guesses, answer) && guesses.length < MAX_GUESSES;
-}
-
-/**
- * Discord draws emoji at text size, but a heading line ("# ") makes them
- * bigger. These control how big the tiles are: "#" is largest, then "##", "###".
- */
-export const BOARD_HEADING = "#";
-export const KEYBOARD_HEADING = "##";
-
-function renderTileBoard(guesses: Guess[], answer: string, showBy: boolean, tiles: EmojiIds): string {
-  const rows = guesses.map((g) => {
-    const marks = scoreGuess(g.word, answer);
-    return g.word.split("").map((ch, i) => letterTile(tiles, ch, marks[i])).join("");
-  });
-  if (isPlaying(guesses, answer)) {
-    rows.push(knownGreens(guesses, answer).map((ch) => (ch ? letterTile(tiles, ch, "correct") : tile(tiles, "blank"))).join(""));
-  }
-  while (rows.length < MAX_GUESSES) rows.push(tile(tiles, "blank").repeat(WORD_LENGTH));
-
-  const lines = rows.map((r) => `${BOARD_HEADING} ${r}`);
-  // Names would be huge inside the headings, so credit guessers on one small line instead.
-  if (showBy && guesses.length) {
-    lines.push(`-# Guesses: ${guesses.map((g, i) => `${i + 1} <@${g.by}>`).join(" · ")}`);
-  }
-  return lines.join("\n");
-}
-
-/** Just the guesses that were made, letters included (no empty rows). For finished games. */
-export function renderPlayedRows(guesses: Guess[], answer: string, emoji: EmojiIds | null = null): string {
-  return renderBoard(guesses, answer, false, emoji).split("\n").slice(0, guesses.length).join("\n");
 }
 
 /** Squares only, safe to show to people who are still playing the same word. */
@@ -217,24 +158,18 @@ export function letterStates(guesses: Guess[], answer: string): Record<string, M
   return best;
 }
 
-/** A QWERTY keyboard showing what's known about each letter. */
-export function renderKeyboard(guesses: Guess[], answer: string, emoji: EmojiIds | null = null): string {
+/** Text QWERTY keyboard: ~~ruled out~~, **right spot**, __wrong spot__, plain = not tried. */
+export function renderKeyboard(guesses: Guess[], answer: string): string {
   const states = letterStates(guesses, answer);
-  const tiles = hasAllTiles(emoji) ? emoji : null;
-
   return KEYBOARD_ROWS.map((row) =>
     row
       .split("")
       .map((ch) => {
-        if (tiles) return letterTile(tiles, ch, states[ch] ?? "unused");
-        // Plain text: ~~ruled out~~, **right spot**, __wrong spot__, plain = not tried.
         const L = ch.toUpperCase();
         return states[ch] === "absent" ? `~~${L}~~` : states[ch] === "correct" ? `**${L}**` : states[ch] === "present" ? `__${L}__` : L;
       })
-      .join(tiles ? "" : " "),
-  )
-    .map((line) => (tiles ? `${KEYBOARD_HEADING} ${line}` : line))
-    .join("\n");
+      .join(" "),
+  ).join("\n");
 }
 
 // ---------- Vs mode ranking ----------

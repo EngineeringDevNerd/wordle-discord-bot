@@ -4,7 +4,6 @@ import { Store } from "./db";
 import { InteractionType, ResponseType, json, reply, verifySignature, type Interaction } from "./discord";
 import { handleCommand, handleComponent, type Ctx } from "./handlers";
 import { respondInTime } from "./respond";
-import type { EmojiIds } from "./game";
 
 export interface Env {
   DB: D1Database;
@@ -12,24 +11,6 @@ export interface Env {
   DISCORD_PUBLIC_KEY: string;
   /** Optional. Any random text. Changes the daily word sequence so it can't be predicted from the code. */
   DAILY_SALT?: string;
-  /** Optional. Letter-tile emoji ids, set by `npm run emoji`. Without it the keyboard is plain text. */
-  EMOJI_IDS?: string;
-}
-
-let cachedEmoji: { raw: string; ids: EmojiIds | null } | null = null;
-
-function emojiIds(env: Env): EmojiIds | null {
-  const raw = env.EMOJI_IDS ?? "";
-  if (cachedEmoji?.raw !== raw) {
-    let ids: EmojiIds | null = null;
-    try {
-      ids = raw ? (JSON.parse(raw) as EmojiIds) : null;
-    } catch {
-      console.error("EMOJI_IDS isn't valid JSON. Run `npm run emoji` again.");
-    }
-    cachedEmoji = { raw, ids };
-  }
-  return cachedEmoji.ids;
 }
 
 export default {
@@ -61,7 +42,6 @@ export default {
       store: new Store(env.DB),
       interaction,
       dailySalt: env.DAILY_SALT ?? "",
-      emoji: emojiIds(env),
       later: (task) => queued.push(task),
       now: Date.now(),
     };

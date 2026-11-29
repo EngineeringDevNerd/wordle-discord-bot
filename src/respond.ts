@@ -7,22 +7,17 @@
 // real reply once it's ready.
 
 import {
-  EPHEMERAL, InteractionType, ResponseType, editOriginal, json, sendFollowUp,
-  type Interaction, type MessageBody,
+  EPHEMERAL, InteractionType, ResponseType, editOriginal, json, sendFollowUp, toResponse,
+  type Interaction, type Reply,
 } from "./discord";
 
 /** Discord gives up after 3 seconds. Leave headroom for the trip back. */
 export const DEFER_AFTER_MS = 2000;
 
-interface InteractionResponse {
-  type: number;
-  data?: MessageBody;
-}
-
 export interface RespondOptions {
   interaction: Interaction;
   /** The real work. Resolves to the reply we'd normally send. */
-  work: Promise<Response>;
+  work: Promise<Reply>;
   /** Follow-up jobs the work queued. They run only after the reply is out. */
   afterReply: () => Promise<unknown>;
   waitUntil: (p: Promise<unknown>) => void;
@@ -41,7 +36,7 @@ export async function respondInTime(opts: RespondOptions): Promise<Response> {
 
   if (first !== "slow") {
     waitUntil(afterReply());
-    return first;
+    return toResponse(first);
   }
 
   console.warn(`Took over ${deferAfterMs}ms, deferring reply`, interaction.data?.name ?? interaction.data?.custom_id);
@@ -63,29 +58,29 @@ export async function respondInTime(opts: RespondOptions): Promise<Response> {
 }
 
 /** Send the finished reply after a deferred response. */
-export async function deliverLate(interaction: Interaction, res: Response): Promise<void> {
-  const { type, data = {} } = (await res.json()) as InteractionResponse;
+export async function deliverLate(interaction: Interaction, res: Reply): Promise<void> {
+  const { type, data = {}, files } = res;
   const { flags, ...rest } = data;
   const ephemeral = ((flags ?? 0) & EPHEMERAL) !== 0;
 
   if (interaction.type === InteractionType.MESSAGE_COMPONENT) {
     if (type === ResponseType.UPDATE_MESSAGE) {
       // e.g. someone pressed Join: update the lobby message.
-      await editOriginal(interaction, rest);
+      await editOriginal(interaction, rest, files);
     } else {
       // e.g. "Only the host can start the game."
-      await sendFollowUp(interaction, data);
+      await sendFollowUp(interaction, data, files);
     }
     return;
   }
 
   if (ephemeral) {
     // Fill in the private "thinking..." message.
-    await editOriginal(interaction, rest);
+    await editOriginal(interaction, rest, files);
   } else {
     // The "thinking..." message is private, but this reply is meant for
     // everyone, so close out the private one and post the reply publicly.
     await editOriginal(interaction, { content: "✅ Done. See the message below." });
-    await sendFollowUp(interaction, rest);
+    await sendFollowUp(interaction, rest, files);
   }
 }
