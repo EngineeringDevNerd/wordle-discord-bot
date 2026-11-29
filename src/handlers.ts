@@ -2,7 +2,7 @@
 
 import {
   MAX_GUESSES, dailyWord, dayKey, formatDuration, isSolved, normalizeGuess, randomWord,
-  rankVs, renderBoard, renderKeyboard, renderShareGrid, validateGuess, type Guess,
+  rankVs, renderBoard, renderKeyboard, renderShareGrid, validateGuess, type EmojiIds, type Guess,
 } from "./game";
 import { STALE_MS, Store, TEAM, type Board, type Game, type Mode } from "./db";
 import {
@@ -14,6 +14,8 @@ export interface Ctx {
   store: Store;
   interaction: Interaction;
   dailySalt: string;
+  /** Letter-tile emoji ids, or null if they haven't been uploaded. */
+  emoji: EmojiIds | null;
   /**
    * Run something after we've answered Discord (follow-up messages). It must
    * wait until our reply is out: if the reply was deferred, Discord would use
@@ -109,7 +111,7 @@ async function startSolo(ctx: Ctx, source: "daily" | "random"): Promise<Response
   await ctx.store.createGame(game, user.id);
   return reply(
     `**Solo game started** (${wordLabel(game)}). Only you can see this board.\n` +
-      `Guess with \`/guess\`. You get ${MAX_GUESSES} tries.\n\n${renderBoard([], game.word)}`,
+      `Guess with \`/guess\`. You get ${MAX_GUESSES} tries.\n\n${renderBoard([], game.word, false, ctx.emoji)}`,
     { ephemeral: true },
   );
 }
@@ -138,7 +140,7 @@ async function startShared(ctx: Ctx, mode: "collab" | "vs", source: "daily" | "r
     await ctx.store.createGame(game, TEAM);
     return reply(
       `**Collaborative game started** by <@${user.id}> (${wordLabel(game)}).\n` +
-        `Everyone here shares one board and ${MAX_GUESSES} guesses. Use \`/guess\` to play.\n\n${renderBoard([], game.word)}`,
+        `Everyone here shares one board and ${MAX_GUESSES} guesses. Use \`/guess\` to play.\n\n${renderBoard([], game.word, false, ctx.emoji)}`,
     );
   }
 
@@ -265,9 +267,9 @@ async function guess(ctx: Ctx, raw: string): Promise<Response> {
 
 async function afterSoloGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Response> {
   const user = getUser(ctx.interaction);
-  const board = renderBoard(guesses, game.word);
+  const board = renderBoard(guesses, game.word, false, ctx.emoji);
   if (status === "playing") {
-    return reply(`${board}\n\n${renderKeyboard(guesses, game.word)}`, { ephemeral: true });
+    return reply(`${board}\n\n${renderKeyboard(guesses, game.word, ctx.emoji)}`, { ephemeral: true });
   }
 
   await ctx.store.finishGame(game.id, ctx.now);
@@ -281,9 +283,9 @@ async function afterSoloGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Bo
 
 async function afterCollabGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Response> {
   const user = getUser(ctx.interaction);
-  const board = renderBoard(guesses, game.word, true);
+  const board = renderBoard(guesses, game.word, true, ctx.emoji);
   if (status === "playing") {
-    return reply(`${board}\n\n${renderKeyboard(guesses, game.word)}\n${MAX_GUESSES - guesses.length} guesses left.`);
+    return reply(`${board}\n\n${renderKeyboard(guesses, game.word, ctx.emoji)}\n${MAX_GUESSES - guesses.length} guesses left.`);
   }
 
   await ctx.store.finishGame(game.id, ctx.now);
@@ -296,9 +298,9 @@ async function afterCollabGuess(ctx: Ctx, game: Game, guesses: Guess[], status: 
 
 async function afterVsGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Response> {
   const user = getUser(ctx.interaction);
-  const board = renderBoard(guesses, game.word);
+  const board = renderBoard(guesses, game.word, false, ctx.emoji);
   if (status === "playing") {
-    return reply(`${board}\n\n${renderKeyboard(guesses, game.word)}`, { ephemeral: true });
+    return reply(`${board}\n\n${renderKeyboard(guesses, game.word, ctx.emoji)}`, { ephemeral: true });
   }
 
   const elapsed = formatDuration(ctx.now - (game.started_at ?? game.created_at));
@@ -353,8 +355,8 @@ async function showBoard(ctx: Ctx): Promise<Response> {
   if (typeof target === "string") return reply(target, { ephemeral: true });
   const { game, board } = target;
   return reply(
-    `**${MODE_NAME[game.mode]} game** (${wordLabel(game)})\n\n${renderBoard(board.guesses, game.word, game.mode === "collab")}\n\n` +
-      renderKeyboard(board.guesses, game.word),
+    `**${MODE_NAME[game.mode]} game** (${wordLabel(game)})\n\n${renderBoard(board.guesses, game.word, game.mode === "collab", ctx.emoji)}\n\n` +
+      renderKeyboard(board.guesses, game.word, ctx.emoji),
     { ephemeral: true },
   );
 }

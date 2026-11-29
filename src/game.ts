@@ -80,6 +80,10 @@ export function randomWord(): string {
 }
 
 // ---------- Rendering ----------
+//
+// Boards and the keyboard are drawn with colored letter tiles (custom emoji the
+// bot owns; see scripts/upload-emoji.mjs). If the tiles haven't been uploaded,
+// everything falls back to plain squares and text.
 
 const SQUARE: Record<Mark, string> = { correct: "🟩", present: "🟨", absent: "⬛" };
 
@@ -90,6 +94,32 @@ export interface Guess {
   at: number;
 }
 
+/** Tile name -> emoji id, e.g. { "a_g": "1234…", "blank": "5678…" }. */
+export type EmojiIds = Record<string, string>;
+
+type TileState = Mark | "unused";
+const TILE_STATE: Record<TileState, string> = { unused: "u", absent: "x", present: "y", correct: "g" };
+export const KEYBOARD_ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
+
+export function tileNames(): string[] {
+  const names = ["blank"];
+  for (const ch of "abcdefghijklmnopqrstuvwxyz") for (const st of Object.values(TILE_STATE)) names.push(`${ch}_${st}`);
+  return names;
+}
+
+/** True if every tile has been uploaded, so we can draw with them. */
+export function hasAllTiles(ids: EmojiIds | null): ids is EmojiIds {
+  return !!ids && tileNames().every((n) => ids[n]);
+}
+
+function tile(ids: EmojiIds, name: string): string {
+  return `<:${name}:${ids[name]}>`;
+}
+
+function letterTile(ids: EmojiIds, ch: string, state: TileState): string {
+  return tile(ids, `${ch}_${TILE_STATE[state]}`);
+}
+
 export function isSolved(guesses: Guess[], answer: string): boolean {
   return guesses.some((g) => g.word === answer);
 }
@@ -98,17 +128,47 @@ export function squares(guess: string, answer: string): string {
   return scoreGuess(guess, answer).map((m) => SQUARE[m]).join("");
 }
 
+/** Letters already found in the right spot, by position (null where unknown). */
+export function knownGreens(guesses: Guess[], answer: string): (string | null)[] {
+  const known: (string | null)[] = new Array(WORD_LENGTH).fill(null);
+  for (const g of guesses) {
+    scoreGuess(g.word, answer).forEach((m, i) => {
+      if (m === "correct") known[i] = g.word[i];
+    });
+  }
+  return known;
+}
+
 /**
- * The full board: one line per guess with colored squares and the letters.
+ * The full board: one row per guess, then (while the game is still going) a
+ * row with the green letters found so far already in place, then empty rows.
  * Set `showBy` in collaborative mode to credit each guess.
  */
-export function renderBoard(guesses: Guess[], answer: string, showBy = false): string {
+export function renderBoard(guesses: Guess[], answer: string, showBy = false, emoji: EmojiIds | null = null): string {
+  const tiles = hasAllTiles(emoji) ? emoji : null;
   const lines = guesses.map((g) => {
-    const letters = g.word.toUpperCase().split("").join(" ");
     const who = showBy ? `  <@${g.by}>` : "";
+    if (tiles) {
+      const marks = scoreGuess(g.word, answer);
+      return g.word.split("").map((ch, i) => letterTile(tiles, ch, marks[i])).join("") + who;
+    }
+    const letters = g.word.toUpperCase().split("").join(" ");
     return `${squares(g.word, answer)}  \`${letters}\`${who}`;
   });
-  for (let i = guesses.length; i < MAX_GUESSES; i++) lines.push("⬜⬜⬜⬜⬜");
+
+  const playing = !isSolved(guesses, answer) && guesses.length < MAX_GUESSES;
+  if (playing) {
+    const greens = knownGreens(guesses, answer);
+    if (tiles) {
+      lines.push(greens.map((ch) => (ch ? letterTile(tiles, ch, "correct") : tile(tiles, "blank"))).join(""));
+    } else if (greens.some(Boolean)) {
+      lines.push(`${greens.map((ch) => (ch ? "🟩" : "⬜")).join("")}  \`${greens.map((ch) => ch?.toUpperCase() ?? "_").join(" ")}\``);
+    } else {
+      lines.push("⬜⬜⬜⬜⬜");
+    }
+  }
+  const emptyRow = tiles ? tile(tiles, "blank").repeat(WORD_LENGTH) : "⬜⬜⬜⬜⬜";
+  while (lines.length < MAX_GUESSES) lines.push(emptyRow);
   return lines.join("\n");
 }
 
@@ -117,8 +177,8 @@ export function renderShareGrid(guesses: Guess[], answer: string): string {
   return guesses.map((g) => squares(g.word, answer)).join("\n");
 }
 
-/** A one-line summary of letters: which are confirmed, which are ruled out. */
-export function renderKeyboard(guesses: Guess[], answer: string): string {
+/** The best result seen so far for each letter (green beats yellow beats grey). */
+export function letterStates(guesses: Guess[], answer: string): Record<string, Mark> {
   const best: Record<string, Mark> = {};
   const rank: Record<Mark, number> = { absent: 0, present: 1, correct: 2 };
   for (const g of guesses) {
@@ -127,11 +187,25 @@ export function renderKeyboard(guesses: Guess[], answer: string): string {
       if (!best[ch] || rank[marks[i]] > rank[best[ch]]) best[ch] = marks[i];
     });
   }
-  const unused = "abcdefghijklmnopqrstuvwxyz"
-    .split("")
-    .filter((ch) => !best[ch] || best[ch] !== "absent")
-    .map((ch) => (best[ch] === "correct" ? `**${ch.toUpperCase()}**` : best[ch] === "present" ? `__${ch.toUpperCase()}__` : ch.toUpperCase()));
-  return `Letters still in play: ${unused.join(" ")}`;
+  return best;
+}
+
+/** A QWERTY keyboard showing what's known about each letter. */
+export function renderKeyboard(guesses: Guess[], answer: string, emoji: EmojiIds | null = null): string {
+  const states = letterStates(guesses, answer);
+  const tiles = hasAllTiles(emoji) ? emoji : null;
+
+  return KEYBOARD_ROWS.map((row) =>
+    row
+      .split("")
+      .map((ch) => {
+        if (tiles) return letterTile(tiles, ch, states[ch] ?? "unused");
+        // Plain text: ~~ruled out~~, **right spot**, __wrong spot__, plain = not tried.
+        const L = ch.toUpperCase();
+        return states[ch] === "absent" ? `~~${L}~~` : states[ch] === "correct" ? `**${L}**` : states[ch] === "present" ? `__${L}__` : L;
+      })
+      .join(tiles ? "" : " "),
+  ).join("\n");
 }
 
 // ---------- Vs mode ranking ----------
