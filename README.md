@@ -3,7 +3,7 @@
 A five-letter word-guessing game for your Discord server, played with slash commands. Three ways to play:
 
 - **Solo**: your own private game. Only you see your board. When you finish, the bot posts your result for everyone. For the daily word that's colored squares only, so nobody gets spoiled. For a random word it shows your actual guesses.
-- **Collaborative**: everyone in the channel guesses on one shared board.
+- **Collaborative**: everyone in the channel guesses on one shared board. Collab always uses a random word, so it never gives away the daily word.
 - **Vs**: any number of players race on the same word, each on a private board. Fewest guesses wins. If players tie on guesses, the fastest solve wins.
 
 Every game gives you **6 guesses**. Run out and you lose.
@@ -19,7 +19,7 @@ The bot runs on Cloudflare Workers and stores games in Cloudflare D1. Both are f
 | Command | What it does |
 | --- | --- |
 | `/wordy solo` | Start your own private game |
-| `/wordy collab` | Start a shared game for the whole channel |
+| `/wordy collab` | Start a shared game for the whole channel (always a random word) |
 | `/wordy vs` | Open a vs lobby. Others press **Join**, then the host presses **Start** |
 | `/guess word` | Make a guess |
 | `/wordy board` | Show your current board |
@@ -28,7 +28,7 @@ The bot runs on Cloudflare Workers and stores games in Cloudflare D1. Both are f
 | `/stats` | Your daily-word stats and guess distribution. Add `player:` to see someone else's |
 | `/leaderboard` | This server's top players. Add `by:` to rank by win %, current streak, best streak, or average guesses |
 
-Add `word:Random` to any start command for a random word. Leave it off for the daily word.
+Add `word:Random` to `/wordy solo` or `/wordy vs` for a random word. Leave it off for the daily word.
 
 Add `hard:True` to any start command for **hard mode**: letters you've found must be used in every later guess (green letters stay in their spot, yellow letters must appear somewhere). Hard-mode scores are marked with a `*`.
 
