@@ -194,6 +194,11 @@ function renderTileBoard(guesses: Guess[], answer: string, showBy: boolean, tile
   return lines.join("\n");
 }
 
+/** Just the guesses that were made, letters included (no empty rows). For finished games. */
+export function renderPlayedRows(guesses: Guess[], answer: string, emoji: EmojiIds | null = null): string {
+  return renderBoard(guesses, answer, false, emoji).split("\n").slice(0, guesses.length).join("\n");
+}
+
 /** Squares only, safe to show to people who are still playing the same word. */
 export function renderShareGrid(guesses: Guess[], answer: string): string {
   return guesses.map((g) => squares(g.word, answer)).join("\n");

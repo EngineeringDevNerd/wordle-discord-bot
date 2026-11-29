@@ -2,7 +2,7 @@
 
 import {
   MAX_GUESSES, dailyWord, dayKey, formatDuration, isSolved, normalizeGuess, randomWord,
-  rankVs, renderBoard, renderKeyboard, renderShareGrid, validateGuess, type EmojiIds, type Guess,
+  rankVs, renderBoard, renderKeyboard, renderPlayedRows, renderShareGrid, validateGuess, type EmojiIds, type Guess,
 } from "./game";
 import { STALE_MS, Store, TEAM, type Board, type Game, type Mode } from "./db";
 import {
@@ -274,9 +274,13 @@ async function afterSoloGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Bo
 
   await ctx.store.finishGame(game.id, ctx.now);
   const score = status === "won" ? `${guesses.length}/${MAX_GUESSES}` : `X/${MAX_GUESSES}`;
-  ctx.later(() =>
-    followUp(ctx.interaction, `<@${user.id}> played the ${wordLabel(game)}: **${score}**\n${renderShareGrid(guesses, game.word)}`),
-  );
+  // A random word is nobody else's puzzle, so show the actual guesses and the
+  // answer. The daily word stays squares-only so nobody gets spoiled.
+  const share =
+    game.word_source === "random"
+      ? `${renderPlayedRows(guesses, game.word, ctx.emoji)}${status === "lost" ? `\nThe word was **${game.word.toUpperCase()}**.` : ""}`
+      : renderShareGrid(guesses, game.word);
+  ctx.later(() => followUp(ctx.interaction, `<@${user.id}> played the ${wordLabel(game)}: **${score}**\n${share}`));
   const result = status === "won" ? `🎉 You got it in ${guesses.length}!` : `Out of guesses. The word was **${game.word.toUpperCase()}**.`;
   return reply(`${board}\n\n${result}`, { ephemeral: true });
 }

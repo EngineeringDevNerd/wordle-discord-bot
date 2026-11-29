@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hasAllTiles, knownGreens, renderBoard, renderKeyboard, tileNames, type EmojiIds, type Guess } from "../src/game";
+import { hasAllTiles, knownGreens, renderBoard, renderKeyboard, renderPlayedRows, tileNames, type EmojiIds, type Guess } from "../src/game";
 
 // Fake emoji ids, as long as real ones (19 digits).
 const ids: EmojiIds = Object.fromEntries(tileNames().map((n, i) => [n, String(1000000000000000000n + BigInt(i))]));
@@ -41,6 +41,13 @@ describe("letter tiles", () => {
     expect(board).toHaveLength(7);
     expect(board.slice(0, 6).every((r) => r.startsWith("# ") && !r.includes("<@"))).toBe(true);
     expect(board[6]).toBe("-# Guesses: 1 <@123456789012345678> · 2 <@42>");
+  });
+
+  it("shows only the played rows, with letters, for a finished game", () => {
+    const rows = renderPlayedRows(g("crane", "react"), "react", ids).split("\n");
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toBe("# " + ["r_g", "e_g", "a_g", "c_g", "t_g"].map((n) => `<:${n}:${ids[n]}>`).join(""));
+    expect(renderPlayedRows(g("crane"), "react")).toBe("🟨🟨🟩⬛🟨  `C R A N E`");
   });
 
   it("lays the keyboard out in QWERTY rows", () => {
