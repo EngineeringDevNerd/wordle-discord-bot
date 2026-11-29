@@ -14,8 +14,12 @@ export interface Ctx {
   store: Store;
   interaction: Interaction;
   dailySalt: string;
-  /** Run something after we've answered Discord (follow-up messages). */
-  later: (p: Promise<unknown>) => void;
+  /**
+   * Run something after we've answered Discord (follow-up messages). It must
+   * wait until our reply is out: if the reply was deferred, Discord would use
+   * the first follow-up as the reply instead.
+   */
+  later: (task: () => Promise<unknown>) => void;
   now: number;
 }
 
@@ -268,7 +272,7 @@ async function afterSoloGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Bo
 
   await ctx.store.finishGame(game.id, ctx.now);
   const score = status === "won" ? `${guesses.length}/${MAX_GUESSES}` : `X/${MAX_GUESSES}`;
-  ctx.later(
+  ctx.later(() =>
     followUp(ctx.interaction, `<@${user.id}> played the ${wordLabel(game)}: **${score}**\n${renderShareGrid(guesses, game.word)}`),
   );
   const result = status === "won" ? `🎉 You got it in ${guesses.length}!` : `Out of guesses. The word was **${game.word.toUpperCase()}**.`;
@@ -308,12 +312,10 @@ async function afterVsGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Boar
   // finishGame only succeeds once, so results are announced once even if two
   // players finish at the same moment.
   const announce = allDone && (await ctx.store.finishGame(game.id, ctx.now));
-  ctx.later(
-    (async () => {
-      await followUp(ctx.interaction, note);
-      if (announce) await followUp(ctx.interaction, vsResults(game, boards));
-    })(),
-  );
+  ctx.later(async () => {
+    await followUp(ctx.interaction, note);
+    if (announce) await followUp(ctx.interaction, vsResults(game, boards));
+  });
 
   const result = status === "won" ? `🎉 You got it in ${guesses.length} (${elapsed})!` : `Out of guesses. The word was **${game.word.toUpperCase()}**.`;
   return reply(`${board}\n\n${result}\n${allDone ? "That's everyone. Results are coming up." : "Waiting on the other players."}`, {
