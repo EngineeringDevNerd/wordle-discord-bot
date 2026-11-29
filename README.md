@@ -138,20 +138,20 @@ Discord checks the address right away. If it saves, everything is connected. If 
 
 First, open the **Install Link** from Step 2 in your browser, pick your server, and click **Authorize**. Do this before registering commands: Discord refuses to add commands to a server the app isn't in yet (you'd see `Missing Access`).
 
-Next, tell Discord about the commands. You need your **Application ID** and **bot token** from Step 2.
+Next, tell Discord about the commands. Open `package.json` and set `"applicationId"` (under `"config"`) to your **Application ID** from Step 2, then save. It isn't secret, so it's fine to commit. You'll also need your **bot token**, which you should never save in the repo.
 
 For testing, you'll also want your **server ID** so the commands show up instantly. To get it: in Discord, open **User Settings → Advanced**, turn on **Developer Mode**, then right-click your server's icon and click **Copy Server ID**.
 
 On a **Mac or Linux**:
 
 ```sh
-DISCORD_TOKEN="your-bot-token" DISCORD_APPLICATION_ID="your-app-id" DISCORD_GUILD_ID="your-server-id" npm run register
+DISCORD_TOKEN="your-bot-token" DISCORD_GUILD_ID="your-server-id" npm run register
 ```
 
 On **Windows PowerShell**:
 
 ```powershell
-$env:DISCORD_TOKEN="your-bot-token"; $env:DISCORD_APPLICATION_ID="your-app-id"; $env:DISCORD_GUILD_ID="your-server-id"; npm run register
+$env:DISCORD_TOKEN="your-bot-token"; $env:DISCORD_GUILD_ID="your-server-id"; npm run register
 ```
 
 You should see `Registered 2 commands to server ...`.
@@ -160,18 +160,18 @@ Leaving out `DISCORD_GUILD_ID` registers the commands for every server the bot i
 
 ### Step 7b: Add the colored letter tiles
 
-The board and keyboard are drawn with colored letter tiles, like real Wordle. The tile images are in the `emoji` folder, and this command uploads them to your Discord app and tells the bot about them. Use the same token and Application ID as Step 7.
+The board and keyboard are drawn with colored letter tiles, like real Wordle. The tile images are in the `emoji` folder, and this command uploads them to your Discord app and tells the bot about them. It uses the Application ID from `package.json`, so you only need the bot token.
 
 On a **Mac or Linux**:
 
 ```sh
-DISCORD_TOKEN="your-bot-token" DISCORD_APPLICATION_ID="your-app-id" npm run emoji
+DISCORD_TOKEN="your-bot-token" npm run emoji
 ```
 
 On **Windows PowerShell**:
 
 ```powershell
-$env:DISCORD_TOKEN="your-bot-token"; $env:DISCORD_APPLICATION_ID="your-app-id"; npm run emoji
+$env:DISCORD_TOKEN="your-bot-token"; npm run emoji
 ```
 
 It uploads 105 tiles (this takes a minute), then saves their ids as the `EMOJI_IDS` secret. You should see `Done!` at the end. Running it again is safe.

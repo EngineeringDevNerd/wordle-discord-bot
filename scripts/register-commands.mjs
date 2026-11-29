@@ -1,18 +1,20 @@
 // Tells Discord about the bot's slash commands. Run it once, and again any
 // time you change the commands below.
 //
-//   DISCORD_TOKEN=... DISCORD_APPLICATION_ID=... npm run register
+//   DISCORD_TOKEN=... npm run register
 //
 // Add DISCORD_GUILD_ID=<your server id> to register to one server instantly
 // (handy while testing). Without it, commands are global and can take up to
 // an hour to show up the first time.
 
 const token = process.env.DISCORD_TOKEN;
-const appId = process.env.DISCORD_APPLICATION_ID;
+// The Application ID lives in package.json ("config"), so you normally only
+// need to pass the token. DISCORD_APPLICATION_ID overrides it.
+const appId = process.env.DISCORD_APPLICATION_ID || process.env.npm_package_config_applicationId;
 const guildId = process.env.DISCORD_GUILD_ID;
 
 if (!token || !appId) {
-  console.error("Set DISCORD_TOKEN and DISCORD_APPLICATION_ID first. See the README.");
+  console.error("Set DISCORD_TOKEN first (and your Application ID in package.json). See the README.");
   process.exit(1);
 }
 

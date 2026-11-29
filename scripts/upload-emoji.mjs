@@ -2,7 +2,7 @@
 // the bot their ids. Run it once (running it again is safe: tiles that are
 // already uploaded are skipped).
 //
-//   DISCORD_TOKEN=... DISCORD_APPLICATION_ID=... npm run emoji
+//   DISCORD_TOKEN=... npm run emoji
 //
 // These are "application emojis": they belong to the bot, work in every
 // server it's in, and don't use any of your server's emoji slots.
@@ -13,9 +13,11 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const token = process.env.DISCORD_TOKEN;
-const appId = process.env.DISCORD_APPLICATION_ID;
+// The Application ID lives in package.json ("config"), so you normally only
+// need to pass the token. DISCORD_APPLICATION_ID overrides it.
+const appId = process.env.DISCORD_APPLICATION_ID || process.env.npm_package_config_applicationId;
 if (!token || !appId) {
-  console.error("Set DISCORD_TOKEN and DISCORD_APPLICATION_ID first. See the README.");
+  console.error("Set DISCORD_TOKEN first (and your Application ID in package.json). See the README.");
   process.exit(1);
 }
 
