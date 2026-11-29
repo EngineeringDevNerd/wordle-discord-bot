@@ -87,7 +87,9 @@ export async function handleCommand(ctx: Ctx): Promise<Reply> {
     case "solo":
       return startSolo(ctx, setup);
     case "collab":
-      return startShared(ctx, "collab", setup);
+      // Collab always uses a random word. A shared board on the daily word
+      // would hand everyone in the channel today's answer.
+      return startShared(ctx, "collab", { ...setup, source: "random" });
     case "vs":
       return startShared(ctx, "vs", setup);
     case "board":
@@ -535,7 +537,7 @@ Guess the hidden 5-letter word in ${MAX_GUESSES} tries. After each guess:
 
 **Commands**
 \`/wordy solo\`: your own private game
-\`/wordy collab\`: everyone in the channel works on one shared board
+\`/wordy collab\`: everyone in the channel works on one shared board (always a random word)
 \`/wordy vs\`: open a lobby. Everyone plays the same word privately. Fewest guesses wins, fastest time breaks ties
 \`/guess word\`: make a guess
 \`/wordy board\`: see your current board
@@ -543,7 +545,7 @@ Guess the hidden 5-letter word in ${MAX_GUESSES} tries. After each guess:
 \`/stats\`: your daily-word stats (add \`player:\` to see someone else's)
 \`/leaderboard\`: this server's top players by win %, streak, or average guesses
 
-Add \`word:Random\` to any start command for a random word. The default is the daily word, which is the same for everyone and changes at midnight ${timeZoneLabel(timeZone)}.
+Add \`word:Random\` to \`/wordy solo\` or \`/wordy vs\` for a random word. The default is the daily word, which is the same for everyone and changes at midnight ${timeZoneLabel(timeZone)}.
 Add \`hard:True\` for hard mode: letters you've found must be used in every later guess.
 Stats and the leaderboard count your first finished daily word each day, in solo or vs. Random words and collab games don't count.
 If you're in more than one game, \`/guess\` goes to your vs game first, then your solo game, then the channel's collab game.`;

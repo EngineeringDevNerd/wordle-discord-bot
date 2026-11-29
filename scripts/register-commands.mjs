@@ -48,7 +48,8 @@ const commands = [
     description: "Play Wordy, the daily five-letter word game",
     options: [
       { name: "solo", description: "Start your own private game", type: SUBCOMMAND, options: startOptions },
-      { name: "collab", description: "Start a game where everyone here shares one board", type: SUBCOMMAND, options: startOptions },
+      // No word choice: collab is always a random word, so it can't spoil the daily one.
+      { name: "collab", description: "Start a shared board for everyone here (always a random word)", type: SUBCOMMAND, options: [hardChoice] },
       { name: "vs", description: "Open a lobby to race others on the same word", type: SUBCOMMAND, options: startOptions },
       { name: "board", description: "Show your current board", type: SUBCOMMAND },
       { name: "end", description: "Give up your solo game, or end the channel's game (host or mods)", type: SUBCOMMAND },
