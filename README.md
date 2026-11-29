@@ -132,9 +132,11 @@ Type any random text (it doesn't matter what) and press Enter. If you change it 
 
 Discord checks the address right away. If it saves, everything is connected. If you get an error, see Troubleshooting below.
 
-### Step 7: Add the slash commands and invite the bot
+### Step 7: Invite the bot, then add the slash commands
 
-First, tell Discord about the commands. You need your **Application ID** and **bot token** from Step 2.
+First, open the **Install Link** from Step 2 in your browser, pick your server, and click **Authorize**. Do this before registering commands: Discord refuses to add commands to a server the app isn't in yet (you'd see `Missing Access`).
+
+Next, tell Discord about the commands. You need your **Application ID** and **bot token** from Step 2.
 
 For testing, you'll also want your **server ID** so the commands show up instantly. To get it: in Discord, open **User Settings → Advanced**, turn on **Developer Mode**, then right-click your server's icon and click **Copy Server ID**.
 
@@ -153,8 +155,6 @@ $env:DISCORD_TOKEN="your-bot-token"; $env:DISCORD_APPLICATION_ID="your-app-id"; 
 You should see `Registered 2 commands to server ...`.
 
 Leaving out `DISCORD_GUILD_ID` registers the commands for every server the bot is in, but they can take up to an hour to show up the first time. Use the server ID while you're testing.
-
-Now open the **Install Link** from Step 2 in your browser, pick your server, and click **Authorize**.
 
 ### Step 8: Play
 
@@ -184,6 +184,9 @@ npx wrangler tail
 ```
 
 A message about a missing table means Step 4's `npm run db:init` didn't run. Run it again.
+
+**`Discord said no (403)` with `Missing Access` when registering commands.**
+The bot isn't in that server yet. Open the Install Link, authorize it for the server, then register again.
 
 **`Discord said no (401)` when registering commands.**
 The bot token is wrong, or you reset it after copying it. Reset it again in the **Bot** page and use the new one.
