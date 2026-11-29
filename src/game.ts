@@ -146,29 +146,51 @@ export function knownGreens(guesses: Guess[], answer: string): (string | null)[]
  */
 export function renderBoard(guesses: Guess[], answer: string, showBy = false, emoji: EmojiIds | null = null): string {
   const tiles = hasAllTiles(emoji) ? emoji : null;
+  if (tiles) return renderTileBoard(guesses, answer, showBy, tiles);
+
   const lines = guesses.map((g) => {
     const who = showBy ? `  <@${g.by}>` : "";
-    if (tiles) {
-      const marks = scoreGuess(g.word, answer);
-      return g.word.split("").map((ch, i) => letterTile(tiles, ch, marks[i])).join("") + who;
-    }
     const letters = g.word.toUpperCase().split("").join(" ");
     return `${squares(g.word, answer)}  \`${letters}\`${who}`;
   });
-
-  const playing = !isSolved(guesses, answer) && guesses.length < MAX_GUESSES;
-  if (playing) {
+  if (isPlaying(guesses, answer)) {
     const greens = knownGreens(guesses, answer);
-    if (tiles) {
-      lines.push(greens.map((ch) => (ch ? letterTile(tiles, ch, "correct") : tile(tiles, "blank"))).join(""));
-    } else if (greens.some(Boolean)) {
-      lines.push(`${greens.map((ch) => (ch ? "🟩" : "⬜")).join("")}  \`${greens.map((ch) => ch?.toUpperCase() ?? "_").join(" ")}\``);
-    } else {
-      lines.push("⬜⬜⬜⬜⬜");
-    }
+    lines.push(
+      greens.some(Boolean)
+        ? `${greens.map((ch) => (ch ? "🟩" : "⬜")).join("")}  \`${greens.map((ch) => ch?.toUpperCase() ?? "_").join(" ")}\``
+        : "⬜⬜⬜⬜⬜",
+    );
   }
-  const emptyRow = tiles ? tile(tiles, "blank").repeat(WORD_LENGTH) : "⬜⬜⬜⬜⬜";
-  while (lines.length < MAX_GUESSES) lines.push(emptyRow);
+  while (lines.length < MAX_GUESSES) lines.push("⬜⬜⬜⬜⬜");
+  return lines.join("\n");
+}
+
+function isPlaying(guesses: Guess[], answer: string): boolean {
+  return !isSolved(guesses, answer) && guesses.length < MAX_GUESSES;
+}
+
+/**
+ * Discord draws emoji at text size, but a heading line ("# ") makes them
+ * bigger. These control how big the tiles are: "#" is largest, then "##", "###".
+ */
+export const BOARD_HEADING = "#";
+export const KEYBOARD_HEADING = "##";
+
+function renderTileBoard(guesses: Guess[], answer: string, showBy: boolean, tiles: EmojiIds): string {
+  const rows = guesses.map((g) => {
+    const marks = scoreGuess(g.word, answer);
+    return g.word.split("").map((ch, i) => letterTile(tiles, ch, marks[i])).join("");
+  });
+  if (isPlaying(guesses, answer)) {
+    rows.push(knownGreens(guesses, answer).map((ch) => (ch ? letterTile(tiles, ch, "correct") : tile(tiles, "blank"))).join(""));
+  }
+  while (rows.length < MAX_GUESSES) rows.push(tile(tiles, "blank").repeat(WORD_LENGTH));
+
+  const lines = rows.map((r) => `${BOARD_HEADING} ${r}`);
+  // Names would be huge inside the headings, so credit guessers on one small line instead.
+  if (showBy && guesses.length) {
+    lines.push(`-# Guesses: ${guesses.map((g, i) => `${i + 1} <@${g.by}>`).join(" · ")}`);
+  }
   return lines.join("\n");
 }
 
@@ -205,7 +227,9 @@ export function renderKeyboard(guesses: Guess[], answer: string, emoji: EmojiIds
         return states[ch] === "absent" ? `~~${L}~~` : states[ch] === "correct" ? `**${L}**` : states[ch] === "present" ? `__${L}__` : L;
       })
       .join(tiles ? "" : " "),
-  ).join("\n");
+  )
+    .map((line) => (tiles ? `${KEYBOARD_HEADING} ${line}` : line))
+    .join("\n");
 }
 
 // ---------- Vs mode ranking ----------

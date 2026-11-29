@@ -16,6 +16,7 @@ describe("letter tiles", () => {
   it("draws guesses as colored letter tiles", () => {
     const row = renderBoard(g("crane"), "react", false, ids).split("\n")[0];
     expect(row).toBe(
+      "# " +
       [`c_y`, `r_y`, `a_g`, `n_x`, `e_y`].map((n) => `<:${n}:${ids[n]}>`).join(""),
     );
   });
@@ -24,7 +25,7 @@ describe("letter tiles", () => {
     // GRADE vs answer GRAPE: G, R, A, E are green.
     expect(knownGreens(g("grade"), "grape")).toEqual(["g", "r", "a", null, "e"]);
     const next = renderBoard(g("grade"), "grape", false, ids).split("\n")[1];
-    expect(next).toBe(["g_g", "r_g", "a_g", "blank", "e_g"].map((n) => `<:${n}:${ids[n]}>`).join(""));
+    expect(next).toBe("# " + ["g_g", "r_g", "a_g", "blank", "e_g"].map((n) => `<:${n}:${ids[n]}>`).join(""));
     // Plain-text version too.
     expect(renderBoard(g("grade"), "grape").split("\n")[1]).toBe("🟩🟩🟩⬜🟩  `G R A _ E`");
   });
@@ -32,13 +33,20 @@ describe("letter tiles", () => {
   it("adds no reminder row once the game is over", () => {
     const rows = renderBoard(g("crane", "react"), "react", false, ids).split("\n");
     expect(rows).toHaveLength(6);
-    expect(rows.slice(2).every((r) => r === `<:blank:${ids.blank}>`.repeat(5))).toBe(true);
+    expect(rows.slice(2).every((r) => r === "# " + `<:blank:${ids.blank}>`.repeat(5))).toBe(true);
+  });
+
+  it("credits collab guessers on one small line, not inside the big rows", () => {
+    const board = renderBoard([...g("crane"), { word: "split", by: "42", at: 0 }], "react", true, ids).split("\n");
+    expect(board).toHaveLength(7);
+    expect(board.slice(0, 6).every((r) => r.startsWith("# ") && !r.includes("<@"))).toBe(true);
+    expect(board[6]).toBe("-# Guesses: 1 <@123456789012345678> · 2 <@42>");
   });
 
   it("lays the keyboard out in QWERTY rows", () => {
     const kb = renderKeyboard(g("crane"), "react", ids).split("\n");
     expect(kb).toHaveLength(3);
-    expect(kb[0].startsWith(`<:q_u:${ids.q_u}>`)).toBe(true);
+    expect(kb[0].startsWith(`## <:q_u:${ids.q_u}>`)).toBe(true);
     expect(kb[2]).toContain(`<:n_x:${ids.n_x}>`);
     expect(renderKeyboard(g("crane"), "react").split("\n")[2]).toBe("Z X __C__ V B ~~N~~ M");
   });
