@@ -12,7 +12,6 @@
     "register": "node scripts/register-commands.mjs",
     "db:init": "wrangler d1 execute wordle --remote --file=./schema.sql",
     "db:init:local": "wrangler d1 execute wordle --local --file=./schema.sql",
-    "emoji": "node scripts/upload-emoji.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
