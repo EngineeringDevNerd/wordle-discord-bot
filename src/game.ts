@@ -48,6 +48,35 @@ export function validateGuess(guess: string): string | null {
   return null;
 }
 
+/**
+ * Hard mode: every hint you've been given must be used. Green letters stay in
+ * their spot, and yellow letters must appear somewhere in the guess. Returns
+ * an error message, or null if the guess is fine.
+ */
+export function hardModeProblem(guess: string, previous: Guess[], answer: string): string | null {
+  const needed: Record<string, number> = {};
+  for (const g of previous) {
+    const marks = scoreGuess(g.word, answer);
+    const found: Record<string, number> = {};
+    for (let i = 0; i < WORD_LENGTH; i++) {
+      if (marks[i] === "correct" && guess[i] !== g.word[i]) {
+        return `Hard mode: letter ${i + 1} must be **${g.word[i].toUpperCase()}**.`;
+      }
+      if (marks[i] !== "absent") found[g.word[i]] = (found[g.word[i]] ?? 0) + 1;
+    }
+    for (const [ch, n] of Object.entries(found)) needed[ch] = Math.max(needed[ch] ?? 0, n);
+  }
+  for (const [ch, n] of Object.entries(needed)) {
+    const have = guess.split("").filter((c) => c === ch).length;
+    if (have < n) {
+      return n > 1
+        ? `Hard mode: your guess must use **${ch.toUpperCase()}** ${n} times.`
+        : `Hard mode: your guess must include **${ch.toUpperCase()}**.`;
+    }
+  }
+  return null;
+}
+
 /** The UTC calendar day as YYYY-MM-DD. Everyone shares the same daily word for a given day. */
 export function dayKey(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);

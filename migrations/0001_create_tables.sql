@@ -1,5 +1,6 @@
 -- Database tables for the Wordle bot (Cloudflare D1, which is SQLite).
--- Safe to run more than once.
+-- Later changes are in the numbered files after this one. `npm run db:migrate`
+-- applies whichever ones your database hasn't had yet.
 
 -- One row per game, in any mode.
 CREATE TABLE IF NOT EXISTS games (

@@ -1,6 +1,7 @@
 // Database access. Every query the bot makes lives here.
 
 import type { Guess } from "./game";
+import type { DailyResult } from "./stats";
 
 export type Mode = "solo" | "collab" | "vs";
 export type GameStatus = "lobby" | "active" | "finished";
@@ -23,6 +24,8 @@ export interface Game {
   created_at: number;
   started_at: number | null;
   ended_at: number | null;
+  /** 1 if hard mode is on. */
+  hard: number;
 }
 
 export interface Board {
@@ -50,12 +53,12 @@ export class Store {
     await this.db.batch([
       this.db
         .prepare(
-          `INSERT INTO games (id, mode, guild_id, channel_id, host_id, word, word_source, day, status, created_at, started_at, ended_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO games (id, mode, guild_id, channel_id, host_id, word, word_source, day, status, created_at, started_at, ended_at, hard)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           game.id, game.mode, game.guild_id, game.channel_id, game.host_id, game.word,
-          game.word_source, game.day, game.status, game.created_at, game.started_at, game.ended_at,
+          game.word_source, game.day, game.status, game.created_at, game.started_at, game.ended_at, game.hard,
         ),
       this.db
         .prepare(`INSERT INTO boards (game_id, user_id, joined_at) VALUES (?, ?, ?)`)
@@ -166,4 +169,48 @@ export class Store {
       .run();
     return res.meta.changes > 0;
   }
+
+  // ---------- Stats ----------
+
+  /** Every finished daily solo or vs game for one player. */
+  async dailyResultsFor(userId: string): Promise<DailyResult[]> {
+    const { results } = await this.db
+      .prepare(`${DAILY_RESULTS} AND b.user_id = ?`)
+      .bind(userId)
+      .all<DailyRow>();
+    return results.map(toDailyResult);
+  }
+
+  /** Every finished daily solo or vs game for everyone who has played one in this server. */
+  async dailyResultsInServer(guildId: string): Promise<DailyResult[]> {
+    const { results } = await this.db
+      .prepare(
+        `${DAILY_RESULTS} AND b.user_id IN (
+           SELECT b2.user_id FROM boards b2 JOIN games g2 ON g2.id = b2.game_id
+           WHERE g2.word_source = 'daily' AND g2.guild_id = ? AND g2.mode IN ('solo','vs')
+         )`,
+      )
+      .bind(guildId)
+      .all<DailyRow>();
+    return results.map(toDailyResult);
+  }
+}
+
+// Daily solo and vs games only. A vs lobby that never started doesn't count.
+const DAILY_RESULTS = `
+  SELECT b.user_id, g.day, b.status, b.guess_count, b.finished_at
+  FROM boards b JOIN games g ON g.id = b.game_id
+  WHERE g.word_source = 'daily' AND g.mode IN ('solo','vs') AND g.started_at IS NOT NULL
+    AND b.status IN ('won','lost')`;
+
+interface DailyRow {
+  user_id: string;
+  day: string;
+  status: BoardStatus;
+  guess_count: number;
+  finished_at: number | null;
+}
+
+function toDailyResult(r: DailyRow): DailyResult {
+  return { userId: r.user_id, day: r.day, won: r.status === "won", guesses: r.guess_count, finishedAt: r.finished_at ?? 0 };
 }

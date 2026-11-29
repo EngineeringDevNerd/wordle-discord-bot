@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyWord, rankVs, scoreGuess, validateGuess, renderBoard, formatDuration } from "../src/game";
+import { dailyWord, hardModeProblem, rankVs, scoreGuess, validateGuess, renderBoard, formatDuration } from "../src/game";
 import { ANSWERS, ALLOWED } from "../src/words";
 
 describe("scoreGuess", () => {
@@ -71,5 +71,25 @@ describe("rendering", () => {
   it("formats durations", () => {
     expect(formatDuration(12_345)).toBe("12.3s");
     expect(formatDuration(83_000)).toBe("1m 23s");
+  });
+});
+
+describe("hardModeProblem", () => {
+  const g = (...words: string[]) => words.map((word) => ({ word, by: "1", at: 0 }));
+
+  it("keeps green letters in place", () => {
+    // CRANE vs GRAPE: R and A are green, E is green too.
+    expect(hardModeProblem("brave", g("crane"), "grape")).toBeNull();
+    expect(hardModeProblem("abase", g("crane"), "grape")).toBe("Hard mode: letter 2 must be **R**.");
+  });
+
+  it("requires yellow letters somewhere in the guess", () => {
+    // SPARE vs GRAPE: P and R are yellow.
+    expect(hardModeProblem("grape", g("spare"), "grape")).toBeNull();
+    expect(hardModeProblem("frame", g("spare"), "grape")).toBe("Hard mode: your guess must include **P**.");
+  });
+
+  it("allows anything on the first guess", () => {
+    expect(hardModeProblem("zzzzz", [], "grape")).toBeNull();
   });
 });

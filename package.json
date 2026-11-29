@@ -10,8 +10,8 @@
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "register": "node scripts/register-commands.mjs",
-    "db:init": "wrangler d1 execute wordle --remote --file=./schema.sql",
-    "db:init:local": "wrangler d1 execute wordle --local --file=./schema.sql",
+    "db:migrate": "wrangler d1 migrations apply wordle --remote",
+    "db:migrate:local": "wrangler d1 migrations apply wordle --local",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
