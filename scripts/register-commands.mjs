@@ -20,6 +20,8 @@ if (!token || !appId) {
 
 const SUBCOMMAND = 1;
 const STRING = 3;
+const BOOLEAN = 5;
+const USER = 6;
 
 const wordChoice = {
   name: "word",
@@ -32,14 +34,22 @@ const wordChoice = {
   ],
 };
 
+const hardChoice = {
+  name: "hard",
+  description: "Hard mode: letters you've found must be used in every later guess. Default: off",
+  type: BOOLEAN,
+  required: false,
+};
+const startOptions = [wordChoice, hardChoice];
+
 const commands = [
   {
     name: "wordle",
     description: "Play Wordle",
     options: [
-      { name: "solo", description: "Start your own private game", type: SUBCOMMAND, options: [wordChoice] },
-      { name: "collab", description: "Start a game where everyone here shares one board", type: SUBCOMMAND, options: [wordChoice] },
-      { name: "vs", description: "Open a lobby to race others on the same word", type: SUBCOMMAND, options: [wordChoice] },
+      { name: "solo", description: "Start your own private game", type: SUBCOMMAND, options: startOptions },
+      { name: "collab", description: "Start a game where everyone here shares one board", type: SUBCOMMAND, options: startOptions },
+      { name: "vs", description: "Open a lobby to race others on the same word", type: SUBCOMMAND, options: startOptions },
       { name: "board", description: "Show your current board", type: SUBCOMMAND },
       { name: "end", description: "Give up your solo game, or end the channel's game (host or mods)", type: SUBCOMMAND },
       { name: "help", description: "How to play", type: SUBCOMMAND },
@@ -49,6 +59,29 @@ const commands = [
     name: "guess",
     description: "Make a Wordle guess",
     options: [{ name: "word", description: "Your 5-letter guess", type: STRING, required: true, min_length: 5, max_length: 5 }],
+  },
+  {
+    name: "stats",
+    description: "Daily-word stats: win %, streaks, and guess distribution",
+    options: [{ name: "player", description: "Whose stats to show. Default: yours", type: USER, required: false }],
+  },
+  {
+    name: "leaderboard",
+    description: "This server's top daily-word players",
+    options: [
+      {
+        name: "by",
+        description: "What to rank by. Default: win %",
+        type: STRING,
+        required: false,
+        choices: [
+          { name: "Win %", value: "win" },
+          { name: "Current streak", value: "streak" },
+          { name: "Best streak", value: "best" },
+          { name: "Average guesses", value: "avg" },
+        ],
+      },
+    ],
   },
 ];
 

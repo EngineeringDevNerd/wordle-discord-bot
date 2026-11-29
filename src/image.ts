@@ -53,6 +53,7 @@ const LETTER_PAIRS: Array<[RGB, RGB]> = [
   [COLORS.letter, COLORS.keyUnused],
   [COLORS.keyAbsentLetter, COLORS.absent],
   [COLORS.correct, COLORS.background],
+  [COLORS.letter, COLORS.background],
 ];
 addColor(COLORS.background); // index 0, so a fresh buffer is already background
 for (const c of Object.values(COLORS)) addColor(c);
@@ -147,7 +148,9 @@ function masks(name: keyof typeof GLYPHS): Uint8Array[] {
   }
   return m;
 }
-const maskFor = (name: keyof typeof GLYPHS, ch: string) => masks(name)[ch.toUpperCase().charCodeAt(0) - 65];
+// Masks are A-Z, then 0-9 (small size only).
+const maskFor = (name: keyof typeof GLYPHS, ch: string) =>
+  masks(name)[/[0-9]/.test(ch) ? 26 + Number(ch) : ch.toUpperCase().charCodeAt(0) - 65];
 
 export interface BoardPictureOptions {
   guesses: Guess[];
@@ -221,6 +224,51 @@ export function boardPicture(opts: BoardPictureOptions): Uint8Array {
     });
   }
 
+  return encodePng(canvas);
+}
+
+// ---------- Stats chart ----------
+
+const BAR_H = 30;
+const BAR_GAP = 6;
+const BAR_MIN_W = 32;
+const LABEL_W = 22;
+const DIGIT_ADVANCE = 15;
+const CHART_W = 400;
+
+/** Draw a number with its right edge at `right`, vertically centred in a row. */
+function drawNumber(canvas: Canvas, text: string, right: number, y: number, h: number, fg: RGB, bg: RGB): void {
+  const small = GLYPHS.small.size;
+  [...text].reverse().forEach((ch, i) => {
+    const x = right - (i + 1) * DIGIT_ADVANCE;
+    canvas.letter(maskFor("small", ch), small, x, y, DIGIT_ADVANCE, h, fg, bg);
+  });
+}
+
+/**
+ * The guess distribution: one bar per guess count (1 to 6), sized by how many
+ * wins took that many guesses. `highlight` (1-6) colours one bar green, for
+ * the player's most recent win.
+ */
+export function statsPicture(distribution: number[], highlight: number | null): Uint8Array {
+  const rows = distribution.length;
+  const width = CHART_W + 2 * PAD;
+  const height = 2 * PAD + rows * BAR_H + (rows - 1) * BAR_GAP;
+  const canvas = new Canvas(width, height);
+  const most = Math.max(1, ...distribution);
+  const barArea = CHART_W - LABEL_W - 8;
+
+  distribution.forEach((count, i) => {
+    const y = PAD + i * (BAR_H + BAR_GAP);
+    drawNumber(canvas, String(i + 1), PAD + LABEL_W, y, BAR_H, COLORS.letter, COLORS.background);
+    const label = String(count);
+    const minW = Math.max(BAR_MIN_W, label.length * DIGIT_ADVANCE + 14);
+    const w = Math.max(minW, Math.round((count / most) * barArea));
+    const fill = highlight === i + 1 ? COLORS.correct : COLORS.absent;
+    const x = PAD + LABEL_W + 8;
+    canvas.roundRect(x, y, w, BAR_H, 3, fill);
+    drawNumber(canvas, label, x + w - 7, y, BAR_H, COLORS.letter, fill);
+  });
   return encodePng(canvas);
 }
 
@@ -406,5 +454,6 @@ function warmUp(): void {
   for (const answer of ["aaaaa", "edcba", "zzzzz"]) {
     for (let n = 0; n <= words.length; n++) boardPicture({ guesses: words.slice(0, n).map(all), answer });
   }
+  statsPicture([0, 1, 12, 345, 6789, 0], 3);
 }
 warmUp();

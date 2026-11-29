@@ -25,8 +25,12 @@ The bot runs on Cloudflare Workers and stores games in Cloudflare D1. Both are f
 | `/wordle board` | Show your current board |
 | `/wordle end` | Give up your solo game, or end the channel's game (host or moderators only) |
 | `/wordle help` | How to play |
+| `/stats` | Your daily-word stats and guess distribution. Add `player:` to see someone else's |
+| `/leaderboard` | This server's top players. Add `by:` to rank by win %, current streak, best streak, or average guesses |
 
 Add `word:Random` to any start command for a random word. Leave it off for the daily word.
+
+Add `hard:True` to any start command for **hard mode**: letters you've found must be used in every later guess (green letters stay in their spot, yellow letters must appear somewhere). Hard-mode scores are marked with a `*`.
 
 A few rules worth knowing:
 
@@ -35,6 +39,15 @@ A few rules worth knowing:
 - In vs, the clock starts when the host presses **Start**, and nobody can join after that.
 - If you're in more than one game in the same channel, `/guess` goes to your vs game first, then your solo game, then the collab game.
 - A shared game nobody finishes is cleared out automatically after 24 hours when someone starts a new one.
+
+### Stats and the leaderboard
+
+- Only **daily word** games count, in **solo** or **vs**. Random words and collab games don't.
+- If you play the daily word more than once in a day (say solo, then a vs game), only the first one you finished counts.
+- A **streak** is wins on back-to-back days. A loss, or a day you don't play, resets it. Your streak stays alive until the end of the day after your last win, so you have all of today to keep it going.
+- **Average guesses** counts games you won.
+- Win % needs at least 3 daily games, and average guesses at least 3 wins, before you show up on that leaderboard. That way one lucky game can't top it.
+- The leaderboard lists everyone who has played the daily word in that server.
 
 ---
 
@@ -99,7 +112,7 @@ If Wrangler asks whether to add the database to your config for you, say **No**.
 Now create the tables:
 
 ```sh
-npm run db:init
+npm run db:migrate
 ```
 
 Type `y` if it asks to confirm.
@@ -156,7 +169,7 @@ On **Windows PowerShell**:
 $env:DISCORD_TOKEN="your-bot-token"; $env:DISCORD_GUILD_ID="your-server-id"; npm run register
 ```
 
-You should see `Registered 2 commands to server ...`.
+You should see `Registered 4 commands to server ...`.
 
 Leaving out `DISCORD_GUILD_ID` registers the commands for every server the bot is in, but they can take up to an hour to show up the first time. Use the server ID while you're testing.
 
@@ -168,9 +181,17 @@ In any channel, type `/wordle solo`. You should see an empty board. Then try `/g
 
 ## Updating the bot
 
-After changing the code, run `npm run deploy` again.
+To get the latest version, run these in the `wordle-discord-bot` folder, in this order:
 
-If you changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too.
+```sh
+git pull
+npm run db:migrate
+npm run deploy
+```
+
+`npm run db:migrate` applies any database changes the new version needs, and does nothing if there aren't any. Run it **before** deploying, because the new code may expect the new database layout. Type `y` if it asks to confirm.
+
+If the update changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too. The pull request will say when that's needed.
 
 ## Troubleshooting
 
@@ -187,7 +208,7 @@ Watch the bot's live logs while you try the command again:
 npx wrangler tail
 ```
 
-A message about a missing table means Step 4's `npm run db:init` didn't run. Run it again.
+A message about a missing table or column (like `no such column: hard`) means the database hasn't been updated. Run `npm run db:migrate`.
 
 **`Discord said no (403)` with `Missing Access` when registering commands.**
 The bot isn't in that server yet. Open the Install Link, authorize it for the server, then register again.
@@ -204,16 +225,17 @@ src/
   index.ts      Receives requests from Discord and checks signatures
   handlers.ts   What each command and button does
   game.ts       Scoring, the daily word, text boards, vs ranking
-  image.ts      Draws the board and keyboard as a picture
+  image.ts      Draws the board, keyboard, and stats chart as pictures
   glyphs.ts     Pre-drawn letter shapes for the picture (generated)
   db.ts         Database reads and writes
   discord.ts    Small helpers for Discord's API
   words.ts      Answer list and allowed guesses
   respond.ts    Makes sure Discord always gets an answer within 3 seconds
+  stats.ts      Player stats, streaks, and leaderboard ranking
 scripts/
   register-commands.mjs   Registers the slash commands with Discord
   make-glyphs.py          Redraws the letter shapes in glyphs.ts (only if you want a different font)
-schema.sql      Database tables
+migrations/     Database tables, plus one numbered file per later change (npm run db:migrate)
 ```
 
 ## Developing locally
@@ -223,7 +245,7 @@ npm test            # run the tests
 npm run typecheck   # check types
 ```
 
-To run the bot on your own computer, create a file called `.dev.vars` containing `DISCORD_PUBLIC_KEY=your-public-key`, then run `npm run db:init:local` once and `npm run dev`. Discord can't reach your computer directly, so you'd need a tunnel such as `npx cloudflared tunnel --url http://localhost:8787` and point the Interactions Endpoint URL at it while you test. Most of the time it's simpler to just deploy.
+To run the bot on your own computer, create a file called `.dev.vars` containing `DISCORD_PUBLIC_KEY=your-public-key`, then run `npm run db:migrate:local` once and `npm run dev`. Discord can't reach your computer directly, so you'd need a tunnel such as `npx cloudflared tunnel --url http://localhost:8787` and point the Interactions Endpoint URL at it while you test. Most of the time it's simpler to just deploy.
 
 ## Credits
 

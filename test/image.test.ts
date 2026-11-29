@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardPicture } from "../src/image";
+import { boardPicture, statsPicture } from "../src/image";
 
 const g = (...words: string[]) => words.map((word) => ({ word, by: "1", at: 0 }));
 const u32 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset).getUint32(at);
@@ -40,5 +40,12 @@ describe("boardPicture", () => {
   it("stays small enough to send quickly", () => {
     const png = boardPicture({ guesses: g("taken", "bates", "stake", "brute", "shoot"), answer: "ought" });
     expect(png.length).toBeLessThan(40_000);
+  });
+
+  it("draws the stats chart", async () => {
+    const { width, height, raw } = await readPng(statsPicture([0, 1, 12, 345, 6789, 0], 3));
+    expect(width).toBeGreaterThan(300);
+    expect(height).toBeLessThan(width);
+    expect(raw.length).toBe(height * (width + 1));
   });
 });

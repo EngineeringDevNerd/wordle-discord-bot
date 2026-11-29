@@ -4,7 +4,7 @@ import type { Board, Game } from "../src/db";
 
 const game: Game = {
   id: "g", mode: "vs", guild_id: "s", channel_id: "c", host_id: "a", word: "grade",
-  word_source: "random", day: "2026-11-29", status: "active", created_at: 0, started_at: 1000, ended_at: null,
+  word_source: "random", day: "2026-11-29", status: "active", created_at: 0, started_at: 1000, ended_at: null, hard: 0,
 };
 const board = (user_id: string, words: string[], finished_at: number | null): Board => ({
   game_id: "g", user_id, guesses: words.map((word) => ({ word, by: user_id, at: 0 })),
