@@ -1,6 +1,6 @@
-# Wordle Discord Bot
+# Wordy
 
-Play Wordle in your Discord server with slash commands. Three ways to play:
+A five-letter word-guessing game for your Discord server, played with slash commands. Three ways to play:
 
 - **Solo**: your own private game. Only you see your board. When you finish, the bot posts your result for everyone. For the daily word that's colored squares only, so nobody gets spoiled. For a random word it shows your actual guesses.
 - **Collaborative**: everyone in the channel guesses on one shared board.
@@ -8,7 +8,7 @@ Play Wordle in your Discord server with slash commands. Three ways to play:
 
 Every game gives you **6 guesses**. Run out and you lose.
 
-The bot draws your board as a picture with big colored tiles, just like real Wordle, with the keyboard underneath showing which letters you've used. Letters you've already found in the right spot are outlined in green in your next row as a reminder.
+The bot draws your board as a picture with big colored tiles, with the keyboard underneath showing which letters you've used. Letters you've already found in the right spot are outlined in green in your next row as a reminder.
 
 Each game uses either the **daily word** (the same word for everyone that day, UTC) or a **random word**.
 
@@ -18,13 +18,13 @@ The bot runs on Cloudflare Workers and stores games in Cloudflare D1. Both are f
 
 | Command | What it does |
 | --- | --- |
-| `/wordle solo` | Start your own private game |
-| `/wordle collab` | Start a shared game for the whole channel |
-| `/wordle vs` | Open a vs lobby. Others press **Join**, then the host presses **Start** |
+| `/wordy solo` | Start your own private game |
+| `/wordy collab` | Start a shared game for the whole channel |
+| `/wordy vs` | Open a vs lobby. Others press **Join**, then the host presses **Start** |
 | `/guess word` | Make a guess |
-| `/wordle board` | Show your current board |
-| `/wordle end` | Give up your solo game, or end the channel's game (host or moderators only) |
-| `/wordle help` | How to play |
+| `/wordy board` | Show your current board |
+| `/wordy end` | Give up your solo game, or end the channel's game (host or moderators only) |
+| `/wordy help` | How to play |
 | `/stats` | Your daily-word stats and guess distribution. Add `player:` to see someone else's |
 | `/leaderboard` | This server's top players. Add `by:` to rank by win %, current streak, best streak, or average guesses |
 
@@ -76,7 +76,7 @@ Run every command from here on inside this `wordle-discord-bot` folder.
 
 ### Step 2: Create the Discord app
 
-1. Go to https://discord.com/developers/applications and click **New Application**. Name it (for example "Wordle") and create it.
+1. Go to https://discord.com/developers/applications and click **New Application**. Name it (for example "Wordy") and create it.
 2. You land on **General Information**. Copy these two values into your notes:
    - **Application ID**
    - **Public Key**
@@ -175,7 +175,7 @@ Leaving out `DISCORD_GUILD_ID` registers the commands for every server the bot i
 
 ### Step 8: Play
 
-In any channel, type `/wordle solo`. You should see an empty board. Then try `/guess crane`.
+In any channel, type `/wordy solo`. You should see an empty board. Then try `/guess crane`.
 
 ---
 
@@ -190,6 +190,8 @@ npm run deploy
 ```
 
 `npm run db:migrate` applies any database changes the new version needs, and does nothing if there aren't any. Run it **before** deploying, because the new code may expect the new database layout. Type `y` if it asks to confirm.
+
+The folder, the Cloudflare Worker and the database still use the bot's old name (`wordle-discord-bot` and `wordle`). That's on purpose: renaming them would change the bot's web address and lose its data.
 
 If the update changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too. The pull request will say when that's needed.
 

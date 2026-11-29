@@ -44,8 +44,8 @@ const startOptions = [wordChoice, hardChoice];
 
 const commands = [
   {
-    name: "wordle",
-    description: "Play Wordle",
+    name: "wordy",
+    description: "Play Wordy, the daily five-letter word game",
     options: [
       { name: "solo", description: "Start your own private game", type: SUBCOMMAND, options: startOptions },
       { name: "collab", description: "Start a game where everyone here shares one board", type: SUBCOMMAND, options: startOptions },
@@ -57,7 +57,7 @@ const commands = [
   },
   {
     name: "guess",
-    description: "Make a Wordle guess",
+    description: "Make a guess in Wordy",
     options: [{ name: "word", description: "Your 5-letter guess", type: STRING, required: true, min_length: 5, max_length: 5 }],
   },
   {

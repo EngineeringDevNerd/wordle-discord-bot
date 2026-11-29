@@ -77,7 +77,8 @@ export async function handleCommand(ctx: Ctx): Promise<Reply> {
   if (data.name === "guess") return guess(ctx, values.word ?? "");
   if (data.name === "stats") return showStats(ctx, values.player);
   if (data.name === "leaderboard") return showLeaderboard(ctx, (values.by as Ranking) ?? "win");
-  if (data.name !== "wordle") return reply("I don't know that command.", { ephemeral: true });
+  // "wordle" was the command's old name. Accept it until Discord drops it.
+  if (data.name !== "wordy" && data.name !== "wordle") return reply("I don't know that command.", { ephemeral: true });
 
   const setup: Setup = { source: values.word === "random" ? "random" : "daily", hard: values.hard === "true" };
   switch (sub) {
@@ -149,12 +150,12 @@ async function startSolo(ctx: Ctx, setup: Setup): Promise<Reply> {
 
   const existing = await ctx.store.getSoloGame(channelId, user.id);
   if (existing) {
-    return reply("You already have a solo game going here. Keep guessing with `/guess`, or give up with `/wordle end`.", {
+    return reply("You already have a solo game going here. Keep guessing with `/guess`, or give up with `/wordy end`.", {
       ephemeral: true,
     });
   }
   if (setup.source === "daily" && (await ctx.store.hasPlayedDailySolo(user.id, dayKey(new Date(ctx.now))))) {
-    return reply("You've already played today's daily word. Try `/wordle solo word:Random` for a fresh one.", {
+    return reply("You've already played today's daily word. Try `/wordy solo word:Random` for a fresh one.", {
       ephemeral: true,
     });
   }
@@ -186,7 +187,7 @@ async function startShared(ctx: Ctx, mode: "collab" | "vs", setup: Setup): Promi
     } else {
       return reply(
         `There's already a ${MODE_NAME[existing.mode].toLowerCase()} game in this channel. ` +
-          "Finish it first, or the host can stop it with `/wordle end`.",
+          "Finish it first, or the host can stop it with `/wordy end`.",
         { ephemeral: true },
       );
     }
@@ -300,9 +301,9 @@ async function findTarget(ctx: Ctx): Promise<Target | string> {
   if (shared?.mode === "vs") {
     return shared.status === "lobby"
       ? "There's a vs game lobby here. Press **Join** on it to play."
-      : "There's a vs game running here that you're not in. You can start a solo game with `/wordle solo` while you wait.";
+      : "There's a vs game running here that you're not in. You can start a solo game with `/wordy solo` while you wait.";
   }
-  return "There's no game for you here. Start one with `/wordle solo`, `/wordle collab`, or `/wordle vs`.";
+  return "There's no game for you here. Start one with `/wordy solo`, `/wordy collab`, or `/wordy vs`.";
 }
 
 async function guess(ctx: Ctx, raw: string): Promise<Reply> {
@@ -473,7 +474,7 @@ async function showStats(ctx: Ctx, playerId?: string): Promise<Reply> {
 
   const avg = stats.avgGuesses === null ? "-" : stats.avgGuesses.toFixed(2);
   const summary =
-    `**Wordle stats for <@${userId}>** (daily word, solo and vs)\n` +
+    `**Wordy stats for <@${userId}>** (daily word, solo and vs)\n` +
     `Played **${stats.played}** · Win % **${stats.winPct}** · Current streak **${stats.currentStreak}** · ` +
     `Best streak **${stats.maxStreak}** · Average guesses **${avg}**`;
   const highlight = stats.last?.won ? stats.last.guesses : null;
@@ -523,17 +524,17 @@ async function showLeaderboard(ctx: Ctx, requested: Ranking): Promise<Reply> {
   return reply(lines(title, rows.join("\n"), footer));
 }
 
-const HELP = `**How to play**
+const HELP = `**How to play Wordy**
 Guess the hidden 5-letter word in ${MAX_GUESSES} tries. After each guess:
 🟩 right letter, right spot · 🟨 in the word, wrong spot · ⬛ not in the word
 
 **Commands**
-\`/wordle solo\`: your own private game
-\`/wordle collab\`: everyone in the channel works on one shared board
-\`/wordle vs\`: open a lobby. Everyone plays the same word privately. Fewest guesses wins, fastest time breaks ties
+\`/wordy solo\`: your own private game
+\`/wordy collab\`: everyone in the channel works on one shared board
+\`/wordy vs\`: open a lobby. Everyone plays the same word privately. Fewest guesses wins, fastest time breaks ties
 \`/guess word\`: make a guess
-\`/wordle board\`: see your current board
-\`/wordle end\`: give up your solo game, or (host or moderator) end the channel's game
+\`/wordy board\`: see your current board
+\`/wordy end\`: give up your solo game, or (host or moderator) end the channel's game
 \`/stats\`: your daily-word stats (add \`player:\` to see someone else's)
 \`/leaderboard\`: this server's top players by win %, streak, or average guesses
 
