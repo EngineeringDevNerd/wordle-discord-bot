@@ -1,4 +1,4 @@
--- Database tables for the Wordle bot (Cloudflare D1, which is SQLite).
+-- Database tables for Wordy (Cloudflare D1, which is SQLite).
 -- Later changes are in the numbered files after this one. `npm run db:migrate`
 -- applies whichever ones your database hasn't had yet.
 

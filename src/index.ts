@@ -16,7 +16,7 @@ export interface Env {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === "GET") {
-      return new Response("Wordle bot is running. Point Discord's Interactions Endpoint URL here.");
+      return new Response("Wordy is running. Point Discord's Interactions Endpoint URL here.");
     }
     if (request.method !== "POST") return new Response("Method not allowed", { status: 405 });
 
