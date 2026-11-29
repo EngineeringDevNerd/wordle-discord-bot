@@ -1,0 +1,9 @@
+name = "wordle-discord-bot"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "wordle"
+# Paste the database_id that `npx wrangler d1 create wordle` prints:
+database_id = "REPLACE_WITH_YOUR_DATABASE_ID"

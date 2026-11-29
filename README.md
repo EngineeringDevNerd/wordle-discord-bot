@@ -1,3 +1,219 @@
-# wordle-discord-bot
+# Wordle Discord Bot
 
-A Wordle bot for Discord.
+Play Wordle in your Discord server with slash commands. Three ways to play:
+
+- **Solo**: your own private game. Only you see your board. When you finish, the bot posts your colored squares (no letters) so others can see how you did.
+- **Collaborative**: everyone in the channel guesses on one shared board.
+- **Vs**: any number of players race on the same word, each on a private board. Fewest guesses wins. If players tie on guesses, the fastest solve wins.
+
+Every game gives you **6 guesses**. Run out and you lose.
+
+Each game uses either the **daily word** (the same word for everyone that day, UTC) or a **random word**.
+
+The bot runs on Cloudflare Workers and stores games in Cloudflare D1. Both are free for a bot this size.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `/wordle solo` | Start your own private game |
+| `/wordle collab` | Start a shared game for the whole channel |
+| `/wordle vs` | Open a vs lobby. Others press **Join**, then the host presses **Start** |
+| `/guess word` | Make a guess |
+| `/wordle board` | Show your current board |
+| `/wordle end` | Give up your solo game, or end the channel's game (host or moderators only) |
+| `/wordle help` | How to play |
+
+Add `word:Random` to any start command for a random word. Leave it off for the daily word.
+
+A few rules worth knowing:
+
+- Each channel can have one shared game (collab or vs) at a time. Solo games don't count toward that.
+- You can play the daily word in solo mode once per day.
+- In vs, the clock starts when the host presses **Start**, and nobody can join after that.
+- If you're in more than one game in the same channel, `/guess` goes to your vs game first, then your solo game, then the collab game.
+- A shared game nobody finishes is cleared out automatically after 24 hours when someone starts a new one.
+
+---
+
+## Setup
+
+This takes about 20 minutes the first time. You'll copy a few values between the Discord website, Cloudflare, and your terminal, so keep a notes file open to paste them into.
+
+### What you need
+
+- A **Discord** account, and a server where you can add apps (you own it, or you have "Manage Server").
+- A free **Cloudflare** account: sign up at https://dash.cloudflare.com/sign-up
+- **Node.js** version 20 or newer: download the LTS version from https://nodejs.org. To check it's installed, open a terminal and run `node -v`.
+- **Git**: https://git-scm.com/downloads
+
+"Terminal" means Terminal on a Mac, or PowerShell on Windows.
+
+### Step 1: Download the code
+
+```sh
+git clone https://github.com/EngineeringDevNerd/wordle-discord-bot.git
+cd wordle-discord-bot
+npm install
+```
+
+Run every command from here on inside this `wordle-discord-bot` folder.
+
+### Step 2: Create the Discord app
+
+1. Go to https://discord.com/developers/applications and click **New Application**. Name it (for example "Wordle") and create it.
+2. You land on **General Information**. Copy these two values into your notes:
+   - **Application ID**
+   - **Public Key**
+3. In the left menu click **Bot**, then **Reset Token**, and copy the token into your notes.
+   Treat the token like a password. Anyone who has it can control your bot. Never share it or commit it to GitHub.
+4. In the left menu click **Installation**:
+   - Under **Installation Contexts**, make sure **Guild Install** is checked.
+   - Under **Default Install Settings → Guild Install**, add the scope `applications.commands`.
+   - Click **Save Changes**, and copy the **Install Link** into your notes. You'll use it in Step 7.
+
+Leave this browser tab open. You'll come back to it.
+
+### Step 3: Log in to Cloudflare
+
+```sh
+npx wrangler login
+```
+
+A browser window opens. Click **Allow**. "Wrangler" is Cloudflare's command line tool. It was installed with `npm install`.
+
+### Step 4: Create the database
+
+```sh
+npx wrangler d1 create wordle
+```
+
+The output includes a line like `"database_id": "1a2b3c4d-..."`. Copy that ID, open the file `wrangler.toml` in this folder, and replace `REPLACE_WITH_YOUR_DATABASE_ID` with it. Save the file.
+
+If Wrangler asks whether to add the database to your config for you, say **No**. The config already has it, and you just pasted the ID in.
+
+Now create the tables:
+
+```sh
+npm run db:init
+```
+
+Type `y` if it asks to confirm.
+
+### Step 5: Deploy the bot
+
+```sh
+npm run deploy
+```
+
+When it finishes it prints your bot's web address, something like `https://wordle-discord-bot.your-name.workers.dev`. Copy it into your notes.
+
+Now give the bot its Discord public key (from Step 2):
+
+```sh
+npx wrangler secret put DISCORD_PUBLIC_KEY
+```
+
+Paste the **Public Key** when it asks, and press Enter.
+
+Optional but recommended: the daily word is picked by code anyone can read on GitHub, so someone could work out tomorrow's word. To stop that, set a secret "salt" that only you know:
+
+```sh
+npx wrangler secret put DAILY_SALT
+```
+
+Type any random text (it doesn't matter what) and press Enter. If you change it later, the daily words change too.
+
+### Step 6: Connect Discord to the bot
+
+1. Back in the Discord Developer Portal, open **General Information**.
+2. Paste your bot's web address from Step 5 into **Interactions Endpoint URL**.
+3. Click **Save Changes**.
+
+Discord checks the address right away. If it saves, everything is connected. If you get an error, see Troubleshooting below.
+
+### Step 7: Add the slash commands and invite the bot
+
+First, tell Discord about the commands. You need your **Application ID** and **bot token** from Step 2.
+
+For testing, you'll also want your **server ID** so the commands show up instantly. To get it: in Discord, open **User Settings → Advanced**, turn on **Developer Mode**, then right-click your server's icon and click **Copy Server ID**.
+
+On a **Mac or Linux**:
+
+```sh
+DISCORD_TOKEN="your-bot-token" DISCORD_APPLICATION_ID="your-app-id" DISCORD_GUILD_ID="your-server-id" npm run register
+```
+
+On **Windows PowerShell**:
+
+```powershell
+$env:DISCORD_TOKEN="your-bot-token"; $env:DISCORD_APPLICATION_ID="your-app-id"; $env:DISCORD_GUILD_ID="your-server-id"; npm run register
+```
+
+You should see `Registered 2 commands to server ...`.
+
+Leaving out `DISCORD_GUILD_ID` registers the commands for every server the bot is in, but they can take up to an hour to show up the first time. Use the server ID while you're testing.
+
+Now open the **Install Link** from Step 2 in your browser, pick your server, and click **Authorize**.
+
+### Step 8: Play
+
+In any channel, type `/wordle solo`. You should see an empty board. Then try `/guess crane`.
+
+---
+
+## Updating the bot
+
+After changing the code, run `npm run deploy` again.
+
+If you changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too.
+
+## Troubleshooting
+
+**Discord won't save the Interactions Endpoint URL.**
+Make sure you ran `npm run deploy` and `npx wrangler secret put DISCORD_PUBLIC_KEY`, and that the public key you pasted is the **Public Key** from General Information (not the bot token or Application ID). Then try saving again.
+
+**The commands don't show up in Discord.**
+Run the Step 7 register command again with `DISCORD_GUILD_ID` set. Then fully quit and reopen Discord. Also check that you opened the Install Link and authorized the bot in that server.
+
+**"The application did not respond."**
+Watch the bot's live logs while you try the command again:
+
+```sh
+npx wrangler tail
+```
+
+A message about a missing table means Step 4's `npm run db:init` didn't run. Run it again.
+
+**`Discord said no (401)` when registering commands.**
+The bot token is wrong, or you reset it after copying it. Reset it again in the **Bot** page and use the new one.
+
+## How it works
+
+Discord sends each slash command to your Worker's web address as an HTTP request. The Worker checks Discord's signature on every request, so nobody else can fake commands. Then it reads and updates the game in D1 and replies. Nothing runs between commands, which is why it fits in Cloudflare's free plan.
+
+```
+src/
+  index.ts      Receives requests from Discord and checks signatures
+  handlers.ts   What each command and button does
+  game.ts       Scoring, the daily word, drawing boards, vs ranking
+  db.ts         Database reads and writes
+  discord.ts    Small helpers for Discord's API
+  words.ts      Answer list and allowed guesses
+scripts/
+  register-commands.mjs   Registers the slash commands with Discord
+schema.sql      Database tables
+```
+
+## Developing locally
+
+```sh
+npm test            # run the tests
+npm run typecheck   # check types
+```
+
+To run the bot on your own computer, create a file called `.dev.vars` containing `DISCORD_PUBLIC_KEY=your-public-key`, then run `npm run db:init:local` once and `npm run dev`. Discord can't reach your computer directly, so you'd need a tunnel such as `npx cloudflared tunnel --url http://localhost:8787` and point the Interactions Endpoint URL at it while you test. Most of the time it's simpler to just deploy.
+
+## Credits
+
+The list of allowed guesses comes from the MIT-licensed [word-list](https://github.com/sindresorhus/word-list) package by Sindre Sorhus.
