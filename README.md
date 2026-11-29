@@ -88,7 +88,9 @@ A browser window opens. Click **Allow**. "Wrangler" is Cloudflare's command line
 npx wrangler d1 create wordle
 ```
 
-The output includes a line like `"database_id": "1a2b3c4d-..."`. Copy that ID, open the file `wrangler.toml` in this folder, and replace `REPLACE_WITH_YOUR_DATABASE_ID` with it. Save the file.
+The output includes a line like `"database_id": "1a2b3c4d-..."`. Copy that ID, open the file `wrangler.toml` in this folder, and replace the `database_id` value with it (keep the quotes). Save the file.
+
+Then commit the change, so later `git pull`s don't trip over it: `git commit -am "Use my database"`. The ID isn't a secret. It only works with your Cloudflare account.
 
 If Wrangler asks whether to add the database to your config for you, say **No**. The config already has it, and you just pasted the ID in.
 
