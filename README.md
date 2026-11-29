@@ -156,6 +156,26 @@ You should see `Registered 2 commands to server ...`.
 
 Leaving out `DISCORD_GUILD_ID` registers the commands for every server the bot is in, but they can take up to an hour to show up the first time. Use the server ID while you're testing.
 
+### Step 7b: Add the colored letter tiles
+
+The board and keyboard are drawn with colored letter tiles, like real Wordle. The tile images are in the `emoji` folder, and this command uploads them to your Discord app and tells the bot about them. Use the same token and Application ID as Step 7.
+
+On a **Mac or Linux**:
+
+```sh
+DISCORD_TOKEN="your-bot-token" DISCORD_APPLICATION_ID="your-app-id" npm run emoji
+```
+
+On **Windows PowerShell**:
+
+```powershell
+$env:DISCORD_TOKEN="your-bot-token"; $env:DISCORD_APPLICATION_ID="your-app-id"; npm run emoji
+```
+
+It uploads 105 tiles (this takes a minute), then saves their ids as the `EMOJI_IDS` secret. You should see `Done!` at the end. Running it again is safe.
+
+These are "app emojis": they belong to the bot and don't use any of your server's emoji slots. If you skip this step, the bot still works and draws the board with plain squares and text instead.
+
 ### Step 8: Play
 
 In any channel, type `/wordle solo`. You should see an empty board. Then try `/guess crane`.
@@ -166,7 +186,7 @@ In any channel, type `/wordle solo`. You should see an empty board. Then try `/g
 
 After changing the code, run `npm run deploy` again.
 
-If you changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too.
+If you changed the commands in `scripts/register-commands.mjs`, run the register command from Step 7 again too. If you added or changed tiles in the `emoji` folder, run `npm run emoji` from Step 7b again.
 
 ## Troubleshooting
 
@@ -203,8 +223,12 @@ src/
   db.ts         Database reads and writes
   discord.ts    Small helpers for Discord's API
   words.ts      Answer list and allowed guesses
+  respond.ts    Makes sure Discord always gets an answer within 3 seconds
 scripts/
   register-commands.mjs   Registers the slash commands with Discord
+  upload-emoji.mjs        Uploads the letter tiles (npm run emoji)
+  make-tiles.py           Redraws the tile images (only if you want to restyle them)
+emoji/          The letter tile images
 schema.sql      Database tables
 ```
 
