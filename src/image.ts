@@ -33,10 +33,12 @@ const KEY_W = 36;
 const KEY_H = 46;
 const KEY_GAP = 5;
 const SECTION_GAP = 20;
-// Multi boards are smaller, so four fit in a 2 by 2 grid.
-const MULTI_TILE = 36;
-const MULTI_TILE_GAP = 4;
+// Multi boards sit side by side in one row. Discord fits pictures to the chat's
+// width, so a wide, short picture shows its tiles bigger than a tall one.
+const MULTI_TILE = 48;
+const MULTI_TILE_GAP = 5;
 const MULTI_BOARD_GAP = 22;
+const MULTI_COLUMNS = 4;
 const KEYBOARD_W = 10 * KEY_W + 9 * KEY_GAP;
 
 // One fixed palette for every picture, so each tile can be drawn once and reused.
@@ -191,7 +193,7 @@ interface TileStyle {
   glyph: keyof typeof GLYPHS;
 }
 const BIG_TILES: TileStyle = { size: TILE, gap: TILE_GAP, glyph: "big" };
-const MULTI_TILES: TileStyle = { size: MULTI_TILE, gap: MULTI_TILE_GAP, glyph: "small" };
+const MULTI_TILES: TileStyle = { size: MULTI_TILE, gap: MULTI_TILE_GAP, glyph: "big" };
 
 const gridWidth = (letters: number, t: TileStyle) => letters * t.size + (letters - 1) * t.gap;
 const gridHeight = (rows: number, t: TileStyle) => rows * t.size + (rows - 1) * t.gap;
@@ -298,14 +300,14 @@ export function boardPicture(opts: BoardPictureOptions): Uint8Array {
 
 export interface MultiPictureOptions {
   guesses: Guess[];
-  /** The 4 words, drawn 2 by 2 in this order. */
+  /** The 4 words, drawn left to right in this order. */
   answers: string[];
   maxGuesses?: number;
   keyboard?: boolean;
   playedRowsOnly?: boolean;
 }
 
-/** Draw a Multi game: four small boards in a 2 by 2 grid, and one keyboard with split keys. */
+/** Draw a Multi game: four boards in a row, and one keyboard with split keys. */
 export function multiPicture(opts: MultiPictureOptions): Uint8Array {
   const { guesses, answers, maxGuesses = MULTI_GUESSES, keyboard = true, playedRowsOnly = false } = opts;
   const playing = guesses.length < maxGuesses && answers.some((a) => !isSolved(guesses, a));
@@ -313,8 +315,9 @@ export function multiPicture(opts: MultiPictureOptions): Uint8Array {
 
   const boardW = gridWidth(answers[0].length, MULTI_TILES);
   const boardH = gridHeight(rows, MULTI_TILES);
-  const gridW = 2 * boardW + MULTI_BOARD_GAP;
-  const gridRows = Math.ceil(answers.length / 2);
+  const columns = Math.min(MULTI_COLUMNS, answers.length);
+  const gridW = columns * boardW + (columns - 1) * MULTI_BOARD_GAP;
+  const gridRows = Math.ceil(answers.length / columns);
   const gridH = gridRows * boardH + (gridRows - 1) * MULTI_BOARD_GAP;
   const width = (keyboard ? Math.max(gridW, KEYBOARD_W) : gridW) + 2 * PAD;
   const height = PAD + gridH + (keyboard ? SECTION_GAP + KEYBOARD_H : 0) + PAD;
@@ -322,8 +325,8 @@ export function multiPicture(opts: MultiPictureOptions): Uint8Array {
 
   const left = Math.floor((width - gridW) / 2);
   answers.forEach((answer, i) => {
-    const x = left + (i % 2) * (boardW + MULTI_BOARD_GAP);
-    const y = PAD + Math.floor(i / 2) * (boardH + MULTI_BOARD_GAP);
+    const x = left + (i % columns) * (boardW + MULTI_BOARD_GAP);
+    const y = PAD + Math.floor(i / columns) * (boardH + MULTI_BOARD_GAP);
     drawGrid(canvas, x, y, guesses, answer, rows, playing && !isSolved(guesses, answer), MULTI_TILES);
   });
   if (keyboard) {

@@ -98,7 +98,7 @@ describe("Multi", () => {
   });
 
   it("shares which guess found each word", () => {
-    expect(renderMultiShare(g("about", "grape", "crane"), answers)).toBe("2️⃣3️⃣\n🟥🟥");
+    expect(renderMultiShare(g("about", "grape", "crane"), answers)).toBe("2️⃣3️⃣🟥🟥");
   });
 
   it("ranks vs players who didn't finish by words found", () => {
@@ -110,7 +110,7 @@ describe("Multi", () => {
     expect(ranked.map((r) => r.userId)).toEqual(["all", "three", "one"]);
   });
 
-  it("draws four boards and a split keyboard", () => {
+  it("draws four boards in a row and a split keyboard", () => {
     const png = multiPicture({ guesses: g("crane", "about", "grape"), answers });
     expect(png.length).toBeLessThan(60_000);
     const long = multiPicture({ guesses: g("planet"), answers: ["planet", "bridge", "garden", "silver"] });
