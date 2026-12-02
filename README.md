@@ -6,7 +6,12 @@ A five-letter word-guessing game for your Discord server, played with slash comm
 - **Collaborative**: everyone in the channel guesses on one shared board. Collab always uses a random word, so it never gives away the daily word.
 - **Vs**: any number of players race on the same word, each on a private board. Fewest guesses wins. If players tie on guesses, the fastest solve wins.
 
-Every game gives you **6 guesses**. Run out and you lose.
+Every game gives you **6 guesses** (5 in hard mode). Run out and you lose.
+
+Two options change the puzzle itself, and work in all three ways to play:
+
+- **Long**: 6-letter words instead of 5.
+- **Multi**: find **4 words at once** in **9 guesses** (8 in hard mode). Every guess is played on all four boards. A board stops once its word is found, and you win when all four are found. Combine it with Long for four 6-letter words.
 
 The bot draws your board as a picture with big colored tiles, with the keyboard underneath showing which letters you've used. Letters you've already found in the right spot are outlined in green in your next row as a reminder.
 
@@ -21,28 +26,33 @@ The bot runs on Cloudflare Workers and stores games in Cloudflare D1. Both are f
 | `/wordy solo` | Start your own private game |
 | `/wordy collab` | Start a shared game for the whole channel (always a random word) |
 | `/wordy vs` | Open a vs lobby. Others press **Join**, then the host presses **Start** |
-| `/guess word` | Make a guess |
+| `/guess word` | Make a guess (5 letters, or 6 in a Long game) |
 | `/wordy board` | Show your current board |
 | `/wordy end` | Give up your solo game, or end the channel's game (host or moderators only) |
 | `/wordy help` | How to play |
-| `/stats` | Your daily-word stats and guess distribution. Add `player:` to see someone else's |
-| `/leaderboard` | This server's top players. Add `by:` to rank by win %, current streak, best streak, or average guesses |
+| `/stats` | Your daily-word stats and guess distribution. Add `player:` to see someone else's, and `mode:` for Long, Multi or Long Multi |
+| `/leaderboard` | This server's top players. Add `by:` to rank by win %, current streak, best streak, or average guesses, and `mode:` for Long, Multi or Long Multi |
 
 Add `word:Random` to `/wordy solo` or `/wordy vs` for a random word. Leave it off for the daily word.
 
-Add `hard:True` to any start command for **hard mode**: letters you've found must be used in every later guess (green letters stay in their spot, yellow letters must appear somewhere). Hard-mode scores are marked with a `*`.
+Add `long:True` and/or `multi:True` to any start command for Long or Multi.
+
+Add `hard:True` to any start command for **hard mode**: you get one fewer guess, and letters you've found must be used in every later guess (green letters stay in their spot, yellow letters must appear somewhere). In Multi, each guess must use all the hints from at least one board that isn't solved yet, since fitting every board at once is often impossible. Hard-mode scores are marked with a `*`. Hard games played before the 5-guess change kept their 6 guesses.
+
+In a Multi vs game, whoever finds all four words in the fewest guesses wins (fastest breaks ties). If nobody finds all four, whoever found the most words wins.
 
 A few rules worth knowing:
 
 - Each channel can have one shared game (collab or vs) at a time. Solo games don't count toward that.
-- You can play the daily word in solo mode once per day.
+- Classic, Long, Multi and Long Multi each have their own daily puzzle. You can play each one in solo mode once per day.
 - In vs, the clock starts when the host presses **Start**, and nobody can join after that.
 - If you're in more than one game in the same channel, `/guess` goes to your vs game first, then your solo game, then the collab game.
 - A shared game nobody finishes is cleared out automatically after 24 hours when someone starts a new one.
 
 ### Stats and the leaderboard
 
-- Only **daily word** games count, in **solo** or **vs**. Random words and collab games don't.
+- Only **daily puzzle** games count, in **solo** or **vs**. Random words and collab games don't.
+- Classic, Long, Multi and Long Multi have separate stats and leaderboards. Pick one with `mode:` (Classic is the default). Hard-mode games count together with normal ones.
 - If you play the daily word more than once in a day (say solo, then a vs game), only the first one you finished counts.
 - A **streak** is wins on back-to-back days. A loss, or a day you don't play, resets it. Your streak stays alive until the end of the day after your last win, so you have all of today to keep it going.
 - **Average guesses** counts games you won.
@@ -244,7 +254,8 @@ src/
   glyphs.ts     Pre-drawn letter shapes for the picture (generated)
   db.ts         Database reads and writes
   discord.ts    Small helpers for Discord's API
-  words.ts      Answer list and allowed guesses
+  words.ts      Answer list and allowed guesses (5 letters)
+  words6.ts     Answer list and allowed guesses for Long games (6 letters)
   respond.ts    Makes sure Discord always gets an answer within 3 seconds
   stats.ts      Player stats, streaks, and leaderboard ranking
 scripts/
@@ -264,4 +275,4 @@ To run the bot on your own computer, create a file called `.dev.vars` containing
 
 ## Credits
 
-The list of allowed guesses comes from the MIT-licensed [word-list](https://github.com/sindresorhus/word-list) package by Sindre Sorhus.
+The lists of allowed guesses (5 and 6 letters) come from the MIT-licensed [word-list](https://github.com/sindresorhus/word-list) package by Sindre Sorhus.

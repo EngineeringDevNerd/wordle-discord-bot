@@ -1,6 +1,6 @@
 // Database access. Every query the bot makes lives here.
 
-import type { Guess } from "./game";
+import type { Guess, Variant } from "./game";
 import type { DailyResult } from "./stats";
 
 export type Mode = "solo" | "collab" | "vs";
@@ -17,6 +17,7 @@ export interface Game {
   guild_id: string | null;
   channel_id: string;
   host_id: string;
+  /** The secret word. Multi games hold all 4, separated by commas (see `answersOf`). */
   word: string;
   word_source: "daily" | "random";
   day: string;
@@ -26,7 +27,18 @@ export interface Game {
   ended_at: number | null;
   /** 1 if hard mode is on. */
   hard: number;
+  /** 1 for 6-letter words. */
+  long: number;
+  /** 1 for Multi (4 words at once). */
+  multi: number;
+  /** How many guesses this game allows. */
+  max_guesses: number;
 }
+
+/** The game's secret word(s): one, or 4 for Multi. */
+export const answersOf = (game: Pick<Game, "word">): string[] => game.word.split(",");
+
+export const variantOf = (game: Pick<Game, "long" | "multi">): Variant => ({ long: !!game.long, multi: !!game.multi });
 
 export interface Board {
   game_id: string;
@@ -53,12 +65,13 @@ export class Store {
     await this.db.batch([
       this.db
         .prepare(
-          `INSERT INTO games (id, mode, guild_id, channel_id, host_id, word, word_source, day, status, created_at, started_at, ended_at, hard)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO games (id, mode, guild_id, channel_id, host_id, word, word_source, day, status, created_at, started_at, ended_at, hard, long, multi, max_guesses)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           game.id, game.mode, game.guild_id, game.channel_id, game.host_id, game.word,
           game.word_source, game.day, game.status, game.created_at, game.started_at, game.ended_at, game.hard,
+          game.long, game.multi, game.max_guesses,
         ),
       this.db
         .prepare(`INSERT INTO boards (game_id, user_id, joined_at) VALUES (?, ?, ?)`)
@@ -92,10 +105,14 @@ export class Store {
       .first<Game>();
   }
 
-  async hasPlayedDailySolo(userId: string, day: string): Promise<boolean> {
+  /** Each variant (Classic, Long, Multi, Long Multi) has its own daily puzzle. */
+  async hasPlayedDailySolo(userId: string, day: string, v: Variant): Promise<boolean> {
     const row = await this.db
-      .prepare(`SELECT 1 AS x FROM games WHERE mode = 'solo' AND host_id = ? AND word_source = 'daily' AND day = ? LIMIT 1`)
-      .bind(userId, day)
+      .prepare(
+        `SELECT 1 AS x FROM games WHERE mode = 'solo' AND host_id = ? AND word_source = 'daily' AND day = ?
+         AND long = ? AND multi = ? LIMIT 1`,
+      )
+      .bind(userId, day, +v.long, +v.multi)
       .first();
     return row !== null;
   }
@@ -172,25 +189,25 @@ export class Store {
 
   // ---------- Stats ----------
 
-  /** Every finished daily solo or vs game for one player. */
-  async dailyResultsFor(userId: string): Promise<DailyResult[]> {
+  /** Every finished daily solo or vs game of one variant for one player. */
+  async dailyResultsFor(userId: string, v: Variant): Promise<DailyResult[]> {
     const { results } = await this.db
-      .prepare(`${DAILY_RESULTS} AND b.user_id = ?`)
-      .bind(userId)
+      .prepare(`${DAILY_RESULTS} AND g.long = ? AND g.multi = ? AND b.user_id = ?`)
+      .bind(+v.long, +v.multi, userId)
       .all<DailyRow>();
     return results.map(toDailyResult);
   }
 
-  /** Every finished daily solo or vs game for everyone who has played one in this server. */
-  async dailyResultsInServer(guildId: string): Promise<DailyResult[]> {
+  /** Every finished daily solo or vs game of one variant, for everyone who has played a daily game in this server. */
+  async dailyResultsInServer(guildId: string, v: Variant): Promise<DailyResult[]> {
     const { results } = await this.db
       .prepare(
-        `${DAILY_RESULTS} AND b.user_id IN (
+        `${DAILY_RESULTS} AND g.long = ? AND g.multi = ? AND b.user_id IN (
            SELECT b2.user_id FROM boards b2 JOIN games g2 ON g2.id = b2.game_id
            WHERE g2.word_source = 'daily' AND g2.guild_id = ? AND g2.mode IN ('solo','vs')
          )`,
       )
-      .bind(guildId)
+      .bind(+v.long, +v.multi, guildId)
       .all<DailyRow>();
     return results.map(toDailyResult);
   }

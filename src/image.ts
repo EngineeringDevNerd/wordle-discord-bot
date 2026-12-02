@@ -6,7 +6,9 @@
 // Letters come from pre-rendered masks in glyphs.ts.
 
 import { GLYPHS, GLYPH_LEVELS } from "./glyphs";
-import { KEYBOARD_ROWS, MAX_GUESSES, WORD_LENGTH, isSolved, knownGreens, letterStates, scoreGuess, type Guess, type Mark } from "./game";
+import {
+  KEYBOARD_ROWS, MAX_GUESSES, MULTI_GUESSES, boardGuesses, isPlaying, isSolved, knownGreens, letterStates, scoreGuess, type Guess, type Mark,
+} from "./game";
 
 type RGB = [number, number, number];
 
@@ -31,7 +33,10 @@ const KEY_W = 36;
 const KEY_H = 46;
 const KEY_GAP = 5;
 const SECTION_GAP = 20;
-const BOARD_W = WORD_LENGTH * TILE + (WORD_LENGTH - 1) * TILE_GAP;
+// Multi boards are smaller, so four fit in a 2 by 2 grid.
+const MULTI_TILE = 36;
+const MULTI_TILE_GAP = 4;
+const MULTI_BOARD_GAP = 22;
 const KEYBOARD_W = 10 * KEY_W + 9 * KEY_GAP;
 
 // One fixed palette for every picture, so each tile can be drawn once and reused.
@@ -115,6 +120,21 @@ class Canvas {
       }
     }
   }
+
+  /** Like `letter`, but the background colour changes across the box (for split keys). */
+  letterOver(mask: Uint8Array, size: number, x: number, y: number, w: number, h: number, fg: RGB, bgAt: (px: number, py: number) => RGB): void {
+    const ox = x + Math.floor((w - size) / 2);
+    const oy = y + Math.floor((h - size) / 2);
+    for (let dy = 0; dy < size; dy++) {
+      for (let dx = 0; dx < size; dx++) {
+        const level = mask[dy * size + dx];
+        if (!level) continue;
+        const px = ox + dx;
+        const py = oy + dy;
+        this.pixels[py * this.width + px] = colorIndex(blend(fg, bgAt(px - x, py - y), level / (GLYPH_LEVELS - 1)));
+      }
+    }
+  }
 }
 
 // Tiles and keys are drawn once per Worker instance and then copied.
@@ -155,75 +175,161 @@ const maskFor = (name: keyof typeof GLYPHS, ch: string) =>
 export interface BoardPictureOptions {
   guesses: Guess[];
   answer: string;
+  /** Guesses the game allows (rows on the board). Default 6. */
+  maxGuesses?: number;
   /** Draw the QWERTY keyboard under the board. */
   keyboard?: boolean;
   /** Only draw rows that were guessed (for a finished-game summary). */
   playedRowsOnly?: boolean;
 }
 
-/** Draw the board as a PNG. */
-export function boardPicture(opts: BoardPictureOptions): Uint8Array {
-  const { guesses, answer, keyboard = true, playedRowsOnly = false } = opts;
-  const playing = !isSolved(guesses, answer) && guesses.length < MAX_GUESSES;
-  const rows = playedRowsOnly ? Math.max(1, guesses.length) : MAX_GUESSES;
+const FILL: Record<Mark, RGB> = { correct: COLORS.correct, present: COLORS.present, absent: COLORS.absent };
 
-  const boardH = rows * TILE + (rows - 1) * TILE_GAP;
-  const keyboardH = 3 * KEY_H + 2 * KEY_GAP;
-  const width = (keyboard ? Math.max(BOARD_W, KEYBOARD_W) : BOARD_W) + 2 * PAD;
-  const height = PAD + boardH + (keyboard ? SECTION_GAP + keyboardH : 0) + PAD;
-  const canvas = new Canvas(width, height);
+interface TileStyle {
+  size: number;
+  gap: number;
+  glyph: keyof typeof GLYPHS;
+}
+const BIG_TILES: TileStyle = { size: TILE, gap: TILE_GAP, glyph: "big" };
+const MULTI_TILES: TileStyle = { size: MULTI_TILE, gap: MULTI_TILE_GAP, glyph: "small" };
 
-  const fillFor: Record<Mark, RGB> = { correct: COLORS.correct, present: COLORS.present, absent: COLORS.absent };
-  const boardX = Math.floor((width - BOARD_W) / 2);
-  const big = GLYPHS.big.size;
-  const greens = knownGreens(guesses, answer);
+const gridWidth = (letters: number, t: TileStyle) => letters * t.size + (letters - 1) * t.gap;
+const gridHeight = (rows: number, t: TileStyle) => rows * t.size + (rows - 1) * t.gap;
+
+/**
+ * One board's rows at (x, y). Rows after the board is solved are left blank.
+ * While it's still being played, the next row shows the green letters found so far.
+ */
+function drawGrid(canvas: Canvas, x: number, y: number, guesses: Guess[], answer: string, rows: number, playing: boolean, t: TileStyle): void {
+  const shown = boardGuesses(guesses, answer);
+  const solved = isSolved(guesses, answer);
+  const greens = knownGreens(shown, answer);
+  const glyph = GLYPHS[t.glyph].size;
+  const r = t.size > 40 ? 5 : 4;
 
   const guessTile = (ch: string, mark: Mark) =>
-    block(`tile:${ch}:${mark}`, TILE, TILE, (c) => {
-      c.roundRect(0, 0, TILE, TILE, 5, fillFor[mark]);
-      c.letter(maskFor("big", ch), big, 0, 0, TILE, TILE, COLORS.letter, fillFor[mark]);
+    block(`tile:${t.size}:${ch}:${mark}`, t.size, t.size, (c) => {
+      c.roundRect(0, 0, t.size, t.size, r, FILL[mark]);
+      c.letter(maskFor(t.glyph, ch), glyph, 0, 0, t.size, t.size, COLORS.letter, FILL[mark]);
     });
   // Green letters found so far, as an outlined "ghost" tile: a reminder, not a guess.
   const ghostTile = (ch: string) =>
-    block(`ghost:${ch}`, TILE, TILE, (c) => {
-      c.roundOutline(0, 0, TILE, TILE, 5, 3, COLORS.correct);
-      c.letter(maskFor("big", ch), big, 0, 0, TILE, TILE, COLORS.correct, COLORS.background);
+    block(`ghost:${t.size}:${ch}`, t.size, t.size, (c) => {
+      c.roundOutline(0, 0, t.size, t.size, r, 3, COLORS.correct);
+      c.letter(maskFor(t.glyph, ch), glyph, 0, 0, t.size, t.size, COLORS.correct, COLORS.background);
     });
-  const emptyTile = () => block("empty", TILE, TILE, (c) => c.roundOutline(0, 0, TILE, TILE, 5, 2, COLORS.outline));
+  const emptyTile = () => block(`empty:${t.size}`, t.size, t.size, (c) => c.roundOutline(0, 0, t.size, t.size, r, 2, COLORS.outline));
 
   for (let row = 0; row < rows; row++) {
-    const y = PAD + row * (TILE + TILE_GAP);
-    const guess = guesses[row];
+    const guess = shown[row];
+    if (!guess && solved) break;
     const marks = guess ? scoreGuess(guess.word, answer) : null;
-    const isReminderRow = !guess && playing && row === guesses.length;
-    for (let col = 0; col < WORD_LENGTH; col++) {
-      const x = boardX + col * (TILE + TILE_GAP);
-      const t = guess && marks ? guessTile(guess.word[col], marks[col]) : isReminderRow && greens[col] ? ghostTile(greens[col]!) : emptyTile();
-      canvas.blit(t, x, y);
+    const isReminderRow = !guess && playing && row === shown.length;
+    for (let col = 0; col < answer.length; col++) {
+      const tile = guess && marks ? guessTile(guess.word[col], marks[col]) : isReminderRow && greens[col] ? ghostTile(greens[col]!) : emptyTile();
+      canvas.blit(tile, x + col * (t.size + t.gap), y + row * (t.size + t.gap));
     }
   }
+}
 
-  if (keyboard) {
-    const states = letterStates(guesses, answer);
-    const small = GLYPHS.small.size;
-    const top = PAD + boardH + SECTION_GAP;
-    KEYBOARD_ROWS.forEach((keys, r) => {
-      const rowW = keys.length * KEY_W + (keys.length - 1) * KEY_GAP;
-      const startX = Math.floor((width - rowW) / 2);
-      const y = top + r * (KEY_H + KEY_GAP);
-      [...keys].forEach((ch, i) => {
-        const state = states[ch];
-        const key = block(`key:${ch}:${state ?? "unused"}`, KEY_W, KEY_H, (c) => {
-          const bg = state ? fillFor[state] : COLORS.keyUnused;
+/**
+ * The QWERTY keyboard with its top edge at `top`. `statesFor(ch)` gives each
+ * letter's state on every board: one board colours the whole key, four boards
+ * split it into corners (top left is board 1, top right board 2, and so on).
+ */
+function drawKeyboard(canvas: Canvas, top: number, statesFor: (ch: string) => (Mark | undefined)[]): void {
+  const small = GLYPHS.small.size;
+  KEYBOARD_ROWS.forEach((keys, r) => {
+    const rowW = keys.length * KEY_W + (keys.length - 1) * KEY_GAP;
+    const startX = Math.floor((canvas.width - rowW) / 2);
+    const y = top + r * (KEY_H + KEY_GAP);
+    [...keys].forEach((ch, i) => {
+      const states = statesFor(ch);
+      const key = block(`key:${ch}:${states.map((s) => s ?? "unused").join(",")}`, KEY_W, KEY_H, (c) => {
+        if (states.length === 1) {
+          const state = states[0];
+          const bg = state ? FILL[state] : COLORS.keyUnused;
           const fg = state === "absent" ? COLORS.keyAbsentLetter : COLORS.letter;
           c.roundRect(0, 0, KEY_W, KEY_H, 4, bg);
           c.letter(maskFor("small", ch), small, 0, 0, KEY_W, KEY_H, fg, bg);
-        });
-        canvas.blit(key, startX + i * (KEY_W + KEY_GAP), y);
+          return;
+        }
+        const halfW = KEY_W / 2;
+        const halfH = KEY_H / 2;
+        const bgAt = (px: number, py: number): RGB => {
+          const state = states[(py < halfH ? 0 : 2) + (px < halfW ? 0 : 1)];
+          return state ? FILL[state] : COLORS.keyUnused;
+        };
+        for (let py = 0; py < KEY_H; py++) {
+          for (let px = 0; px < KEY_W; px++) {
+            if (!outsideCorner(px, py, KEY_W, KEY_H, 4)) c.pixels[py * KEY_W + px] = colorIndex(bgAt(px, py));
+          }
+        }
+        // A letter ruled out on every board gets dimmed, like on a single board.
+        const fg = states.every((s) => s === "absent") ? COLORS.keyAbsentLetter : COLORS.letter;
+        c.letterOver(maskFor("small", ch), small, 0, 0, KEY_W, KEY_H, fg, bgAt);
       });
+      canvas.blit(key, startX + i * (KEY_W + KEY_GAP), y);
     });
-  }
+  });
+}
 
+const KEYBOARD_H = 3 * KEY_H + 2 * KEY_GAP;
+
+/** Draw the board as a PNG. */
+export function boardPicture(opts: BoardPictureOptions): Uint8Array {
+  const { guesses, answer, maxGuesses = MAX_GUESSES, keyboard = true, playedRowsOnly = false } = opts;
+  const playing = isPlaying(guesses, answer, maxGuesses);
+  const rows = playedRowsOnly ? Math.max(1, guesses.length) : maxGuesses;
+
+  const boardW = gridWidth(answer.length, BIG_TILES);
+  const boardH = gridHeight(rows, BIG_TILES);
+  const width = (keyboard ? Math.max(boardW, KEYBOARD_W) : boardW) + 2 * PAD;
+  const height = PAD + boardH + (keyboard ? SECTION_GAP + KEYBOARD_H : 0) + PAD;
+  const canvas = new Canvas(width, height);
+
+  drawGrid(canvas, Math.floor((width - boardW) / 2), PAD, guesses, answer, rows, playing, BIG_TILES);
+  if (keyboard) {
+    const states = letterStates(guesses, answer);
+    drawKeyboard(canvas, PAD + boardH + SECTION_GAP, (ch) => [states[ch]]);
+  }
+  return encodePng(canvas);
+}
+
+export interface MultiPictureOptions {
+  guesses: Guess[];
+  /** The 4 words, drawn 2 by 2 in this order. */
+  answers: string[];
+  maxGuesses?: number;
+  keyboard?: boolean;
+  playedRowsOnly?: boolean;
+}
+
+/** Draw a Multi game: four small boards in a 2 by 2 grid, and one keyboard with split keys. */
+export function multiPicture(opts: MultiPictureOptions): Uint8Array {
+  const { guesses, answers, maxGuesses = MULTI_GUESSES, keyboard = true, playedRowsOnly = false } = opts;
+  const playing = guesses.length < maxGuesses && answers.some((a) => !isSolved(guesses, a));
+  const rows = playedRowsOnly ? Math.max(1, ...answers.map((a) => boardGuesses(guesses, a).length)) : maxGuesses;
+
+  const boardW = gridWidth(answers[0].length, MULTI_TILES);
+  const boardH = gridHeight(rows, MULTI_TILES);
+  const gridW = 2 * boardW + MULTI_BOARD_GAP;
+  const gridRows = Math.ceil(answers.length / 2);
+  const gridH = gridRows * boardH + (gridRows - 1) * MULTI_BOARD_GAP;
+  const width = (keyboard ? Math.max(gridW, KEYBOARD_W) : gridW) + 2 * PAD;
+  const height = PAD + gridH + (keyboard ? SECTION_GAP + KEYBOARD_H : 0) + PAD;
+  const canvas = new Canvas(width, height);
+
+  const left = Math.floor((width - gridW) / 2);
+  answers.forEach((answer, i) => {
+    const x = left + (i % 2) * (boardW + MULTI_BOARD_GAP);
+    const y = PAD + Math.floor(i / 2) * (boardH + MULTI_BOARD_GAP);
+    drawGrid(canvas, x, y, guesses, answer, rows, playing && !isSolved(guesses, answer), MULTI_TILES);
+  });
+  if (keyboard) {
+    const states = answers.map((a) => letterStates(boardGuesses(guesses, a), a));
+    drawKeyboard(canvas, PAD + gridH + SECTION_GAP, (ch) => states.map((s) => s[ch]));
+  }
   return encodePng(canvas);
 }
 
@@ -246,7 +352,7 @@ function drawNumber(canvas: Canvas, text: string, right: number, y: number, h: n
 }
 
 /**
- * The guess distribution: one bar per guess count (1 to 6), sized by how many
+ * The guess distribution: one bar per guess count (1 to 6, or 9 for Multi), sized by how many
  * wins took that many guesses. `highlight` (1-6) colours one bar green, for
  * the player's most recent win.
  */
@@ -454,6 +560,9 @@ function warmUp(): void {
   for (const answer of ["aaaaa", "edcba", "zzzzz"]) {
     for (let n = 0; n <= words.length; n++) boardPicture({ guesses: words.slice(0, n).map(all), answer });
   }
+  boardPicture({ guesses: ["abcdef", "ghijkl"].map(all), answer: "fedcba" });
+  const multi = ["abcde", "fghij", "klmno", "pqrst", "uvwxy", "zzzzz", "edcba"].map(all);
+  multiPicture({ guesses: multi, answers: ["edcba", "aaaaa", "zzzzz", "abcde"] });
   statsPicture([0, 1, 12, 345, 6789, 0], 3);
 }
 warmUp();
