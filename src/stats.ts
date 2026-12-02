@@ -1,5 +1,8 @@
 // Player stats and the leaderboard. Pure logic, no database code.
 //
+// Each variant (Classic, Long, Multi, Long Multi) has its own stats. Hard-mode
+// games count together with normal ones.
+//
 // Only daily-word games count, and only solo and vs (not collab, where the
 // whole channel shares a board). If someone plays the daily word more than
 // once in a day (say solo, then a vs game), only the first one they finished
@@ -27,7 +30,7 @@ export interface PlayerStats {
   maxStreak: number;
   /** Average guesses in games you won, or null with no wins. */
   avgGuesses: number | null;
-  /** How many wins took 1, 2, ... 6 guesses. */
+  /** How many wins took 1, 2, ... guesses (6 rows, or 9 for Multi). */
   distribution: number[];
   /** Your most recent counted game. */
   last: DailyResult | null;
@@ -52,9 +55,9 @@ const dayNumber = (day: string) => Math.round(Date.parse(`${day}T00:00:00Z`) / D
  * wins on back-to-back days. It stays alive until you miss a whole day, so a
  * streak through yesterday still counts while today's word is unplayed.
  */
-export function playerStats(userId: string, results: DailyResult[], today: string): PlayerStats {
+export function playerStats(userId: string, results: DailyResult[], today: string, maxGuesses = MAX_GUESSES): PlayerStats {
   const games = firstPerDay(results.filter((r) => r.userId === userId)).sort((a, b) => dayNumber(a.day) - dayNumber(b.day));
-  const distribution = new Array(MAX_GUESSES).fill(0);
+  const distribution = new Array(maxGuesses).fill(0);
   let wins = 0;
   let totalGuesses = 0;
   let run = 0;
@@ -66,7 +69,7 @@ export function playerStats(userId: string, results: DailyResult[], today: strin
     if (g.won) {
       wins++;
       totalGuesses += g.guesses;
-      if (g.guesses >= 1 && g.guesses <= MAX_GUESSES) distribution[g.guesses - 1]++;
+      if (g.guesses >= 1 && g.guesses <= maxGuesses) distribution[g.guesses - 1]++;
       run = prevDay !== null && d - prevDay === 1 && run > 0 ? run + 1 : 1;
       maxStreak = Math.max(maxStreak, run);
     } else {
@@ -90,9 +93,9 @@ export function playerStats(userId: string, results: DailyResult[], today: strin
   };
 }
 
-export function allPlayerStats(results: DailyResult[], today: string): PlayerStats[] {
+export function allPlayerStats(results: DailyResult[], today: string, maxGuesses = MAX_GUESSES): PlayerStats[] {
   const users = [...new Set(results.map((r) => r.userId))];
-  return users.map((u) => playerStats(u, results, today));
+  return users.map((u) => playerStats(u, results, today, maxGuesses));
 }
 
 export type Ranking = "win" | "streak" | "best" | "avg";
@@ -119,7 +122,7 @@ export function rankPlayers(stats: PlayerStats[], by: Ranking): PlayerStats[] {
     case "best":
       return pick((s) => s.maxStreak > 0, (a, b) => b.maxStreak - a.maxStreak || b.currentStreak - a.currentStreak);
     case "avg":
-      return pick((s) => s.wins >= MIN_GAMES, (a, b) => (a.avgGuesses ?? 9) - (b.avgGuesses ?? 9) || b.wins - a.wins);
+      return pick((s) => s.wins >= MIN_GAMES, (a, b) => (a.avgGuesses ?? Infinity) - (b.avgGuesses ?? Infinity) || b.wins - a.wins);
   }
 }
 

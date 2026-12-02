@@ -36,11 +36,37 @@ const wordChoice = {
 
 const hardChoice = {
   name: "hard",
-  description: "Hard mode: letters you've found must be used in every later guess. Default: off",
+  description: "Hard mode: one fewer guess, and letters you've found must be used later. Default: off",
   type: BOOLEAN,
   required: false,
 };
-const startOptions = [wordChoice, hardChoice];
+const longChoice = {
+  name: "long",
+  description: "Long: 6-letter words instead of 5. Default: off",
+  type: BOOLEAN,
+  required: false,
+};
+const multiChoice = {
+  name: "multi",
+  description: "Multi: find 4 words at once in 9 guesses. Default: off",
+  type: BOOLEAN,
+  required: false,
+};
+const startOptions = [wordChoice, longChoice, multiChoice, hardChoice];
+
+// Which game type /stats and /leaderboard look at.
+const modeChoice = {
+  name: "mode",
+  description: "Which game type. Default: Classic",
+  type: STRING,
+  required: false,
+  choices: [
+    { name: "Classic", value: "classic" },
+    { name: "Long", value: "long" },
+    { name: "Multi", value: "multi" },
+    { name: "Long Multi", value: "longmulti" },
+  ],
+};
 
 const commands = [
   {
@@ -49,7 +75,7 @@ const commands = [
     options: [
       { name: "solo", description: "Start your own private game", type: SUBCOMMAND, options: startOptions },
       // No word choice: collab is always a random word, so it can't spoil the daily one.
-      { name: "collab", description: "Start a shared board for everyone here (always a random word)", type: SUBCOMMAND, options: [hardChoice] },
+      { name: "collab", description: "Start a shared board for everyone here (always a random word)", type: SUBCOMMAND, options: [longChoice, multiChoice, hardChoice] },
       { name: "vs", description: "Open a lobby to race others on the same word", type: SUBCOMMAND, options: startOptions },
       { name: "board", description: "Show your current board", type: SUBCOMMAND },
       { name: "end", description: "Give up your solo game, or end the channel's game (host or mods)", type: SUBCOMMAND },
@@ -59,12 +85,12 @@ const commands = [
   {
     name: "guess",
     description: "Make a guess in Wordy",
-    options: [{ name: "word", description: "Your 5-letter guess", type: STRING, required: true, min_length: 5, max_length: 5 }],
+    options: [{ name: "word", description: "Your guess (5 letters, or 6 in a Long game)", type: STRING, required: true, min_length: 5, max_length: 6 }],
   },
   {
     name: "stats",
     description: "Daily-word stats: win %, streaks, and guess distribution",
-    options: [{ name: "player", description: "Whose stats to show. Default: yours", type: USER, required: false }],
+    options: [{ name: "player", description: "Whose stats to show. Default: yours", type: USER, required: false }, modeChoice],
   },
   {
     name: "leaderboard",
@@ -82,6 +108,7 @@ const commands = [
           { name: "Average guesses", value: "avg" },
         ],
       },
+      modeChoice,
     ],
   },
 ];

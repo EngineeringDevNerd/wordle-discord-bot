@@ -1,15 +1,16 @@
 // What the bot does for each slash command and button press.
 
 import {
-  MAX_GUESSES, dailyWord, dayKey, formatDuration, timeZoneLabel, hardModeProblem, isPlaying, isSolved, normalizeGuess, randomWord,
-  rankVs, renderBoard, renderKeyboard, renderShareGrid, validateGuess, type Guess,
+  CLASSIC, MAX_GUESSES, MULTI_GUESSES, MULTI_WORDS, boardGuesses, dailyWords, dayKey, formatDuration, gameStatus, hardModeProblem,
+  isSolved, maxGuessesFor, multiHardModeProblem, normalizeGuess, randomWords, rankVs, renderBoard, renderKeyboard,
+  renderMultiShare, renderShareGrid, solvedCount, timeZoneLabel, validateGuess, variantName, wordLength, type Guess, type Variant,
 } from "./game";
-import { STALE_MS, Store, TEAM, type Board, type Game, type Mode } from "./db";
+import { STALE_MS, Store, TEAM, answersOf, variantOf, type Board, type Game, type Mode } from "./db";
 import {
   button, canModerate, followUp, getChannelId, getUser, readOptions, reply, row, updateMessage,
   type FileUpload, type Interaction, type Reply,
 } from "./discord";
-import { boardPicture, statsPicture } from "./image";
+import { boardPicture, multiPicture, statsPicture } from "./image";
 import { MIN_GAMES, RANKING_NAME, allPlayerStats, playerStats, rankPlayers, rankingValue, type Ranking } from "./stats";
 
 export interface Ctx {
@@ -38,20 +39,30 @@ interface DrawnBoard {
 }
 
 /**
- * The board as a picture. The keyboard is drawn under it while the game is
- * still going. If drawing ever fails, fall back to the text board so the game
- * keeps working.
+ * The board as a picture (four small boards for Multi). The keyboard is drawn
+ * under it while the game is still going. If drawing ever fails, fall back to
+ * the text board so the game keeps working.
  */
-function drawBoard(guesses: Guess[], answer: string, opts: { showBy?: boolean; playedRowsOnly?: boolean } = {}): DrawnBoard {
-  const keyboard = isPlaying(guesses, answer) && !opts.playedRowsOnly;
+function drawBoard(game: Game, guesses: Guess[], opts: { showBy?: boolean; playedRowsOnly?: boolean } = {}): DrawnBoard {
+  const answers = answersOf(game);
+  const maxGuesses = game.max_guesses;
+  const keyboard = gameStatus(guesses, answers, maxGuesses) === "playing" && !opts.playedRowsOnly;
   try {
-    const data = boardPicture({ guesses, answer, keyboard, playedRowsOnly: opts.playedRowsOnly });
+    const data = game.multi
+      ? multiPicture({ guesses, answers, maxGuesses, keyboard, playedRowsOnly: opts.playedRowsOnly })
+      : boardPicture({ guesses, answer: answers[0], maxGuesses, keyboard, playedRowsOnly: opts.playedRowsOnly });
     return { text: opts.showBy ? credits(guesses) : "", files: [{ name: "board.png", data }] };
   } catch (err) {
     console.error("Couldn't draw the board, sending text instead", err);
-    let text = renderBoard(guesses, answer, opts.showBy);
-    if (opts.playedRowsOnly) text = text.split("\n").slice(0, guesses.length).join("\n");
-    if (keyboard) text += `\n\n${renderKeyboard(guesses, answer)}`;
+    const boards = answers.map((answer, i) => {
+      const shown = boardGuesses(guesses, answer);
+      let text = renderBoard(shown, answer, opts.showBy && !game.multi, maxGuesses);
+      if (opts.playedRowsOnly || isSolved(guesses, answer)) text = text.split("\n").slice(0, Math.max(1, shown.length)).join("\n");
+      return game.multi ? `**Board ${i + 1}**\n${text}` : text;
+    });
+    let text = boards.join("\n\n");
+    if (opts.showBy && game.multi) text += `\n${credits(guesses)}`;
+    if (keyboard && !game.multi) text += `\n\n${renderKeyboard(guesses, answers[0])}`;
     return { text };
   }
 }
@@ -65,10 +76,17 @@ function credits(guesses: Guess[]): string {
 /** Join message parts with blank lines, skipping empty ones. */
 const lines = (...parts: string[]) => parts.filter(Boolean).join("\n\n");
 
-const left = (guesses: Guess[]) => {
-  const n = MAX_GUESSES - guesses.length;
-  return `${n} ${n === 1 ? "guess" : "guesses"} left.`;
+const left = (game: Game, guesses: Guess[]) => {
+  const n = game.max_guesses - guesses.length;
+  const found = game.multi ? ` ${solvedCount(guesses, answersOf(game))}/${MULTI_WORDS} words found.` : "";
+  return `${n} ${n === 1 ? "guess" : "guesses"} left.${found}`;
 };
+
+/** How many tries you get, for the start-of-game message. */
+const triesText = (game: Game) =>
+  game.multi
+    ? `Find all ${MULTI_WORDS} words in ${game.max_guesses} guesses. Every guess counts on every board.`
+    : `You get ${game.max_guesses} tries.`;
 
 // ---------- Routing ----------
 
@@ -77,12 +95,17 @@ export async function handleCommand(ctx: Ctx): Promise<Reply> {
   const { sub, values } = readOptions(data.options);
 
   if (data.name === "guess") return guess(ctx, values.word ?? "");
-  if (data.name === "stats") return showStats(ctx, values.player);
-  if (data.name === "leaderboard") return showLeaderboard(ctx, (values.by as Ranking) ?? "win");
+  if (data.name === "stats") return showStats(ctx, values.player, readVariant(values.mode));
+  if (data.name === "leaderboard") return showLeaderboard(ctx, (values.by as Ranking) ?? "win", readVariant(values.mode));
   // "wordle" was the command's old name. Accept it until Discord drops it.
   if (data.name !== "wordy" && data.name !== "wordle") return reply("I don't know that command.", { ephemeral: true });
 
-  const setup: Setup = { source: values.word === "random" ? "random" : "daily", hard: values.hard === "true" };
+  const setup: Setup = {
+    source: values.word === "random" ? "random" : "daily",
+    hard: values.hard === "true",
+    long: values.long === "true",
+    multi: values.multi === "true",
+  };
   switch (sub) {
     case "solo":
       return startSolo(ctx, setup);
@@ -114,20 +137,37 @@ export async function handleComponent(ctx: Ctx): Promise<Reply> {
 /** Today's date (YYYY-MM-DD) in the bot's time zone. */
 const today = (ctx: Ctx) => dayKey(new Date(ctx.now), ctx.timeZone);
 
-interface Setup {
+interface Setup extends Variant {
   source: "daily" | "random";
   hard: boolean;
 }
 
-function newGame(ctx: Ctx, mode: Mode, { source, hard }: Setup, status: Game["status"]): Game {
+/** The `mode:` choice on /stats and /leaderboard. */
+function readVariant(mode: string | undefined): Variant {
+  switch (mode) {
+    case "long":
+      return { long: true, multi: false };
+    case "multi":
+      return { long: false, multi: true };
+    case "longmulti":
+      return { long: true, multi: true };
+    default:
+      return CLASSIC;
+  }
+}
+
+function newGame(ctx: Ctx, mode: Mode, setup: Setup, status: Game["status"]): Game {
+  const { source, hard } = setup;
+  const variant: Variant = { long: setup.long, multi: setup.multi };
   const day = today(ctx);
+  const words = source === "daily" ? dailyWords(day, ctx.dailySalt, variant) : randomWords(variant);
   return {
     id: crypto.randomUUID(),
     mode,
     guild_id: ctx.interaction.guild_id ?? null,
     channel_id: getChannelId(ctx.interaction),
     host_id: getUser(ctx.interaction).id,
-    word: source === "daily" ? dailyWord(day, ctx.dailySalt) : randomWord(),
+    word: words.join(","),
     word_source: source,
     day,
     status,
@@ -135,21 +175,32 @@ function newGame(ctx: Ctx, mode: Mode, { source, hard }: Setup, status: Game["st
     started_at: status === "active" ? ctx.now : null,
     ended_at: null,
     hard: hard ? 1 : 0,
+    long: variant.long ? 1 : 0,
+    multi: variant.multi ? 1 : 0,
+    max_guesses: maxGuessesFor({ ...variant, hard }),
   };
 }
 
 function wordLabel(game: Game): string {
-  const word = game.word_source === "daily" ? `daily word for ${game.day}` : "random word";
-  return game.hard ? `${word}, hard mode` : word;
+  const words = game.multi ? "words" : "word";
+  const base = game.word_source === "daily" ? `daily ${words} for ${game.day}` : `random ${words}`;
+  const extras = [game.long && "Long", game.multi && "Multi", game.hard && "hard mode"].filter(Boolean);
+  return extras.length ? `${base}, ${extras.join(", ")}` : base;
 }
 
-const HARD_NOTE = "Hard mode is on: letters you've found must be used in every later guess.";
+const hardNote = (game: Game) =>
+  game.multi
+    ? "Hard mode is on: every guess must use all the hints from at least one unsolved board."
+    : "Hard mode is on: letters you've found must be used in every later guess.";
+
+/** "The word was X" or "The words were W, X, Y, Z", in bold. */
+function answerText(game: Game, spoiler = false): string {
+  const answers = answersOf(game).map((w) => (spoiler ? `||${w.toUpperCase()}||` : `**${w.toUpperCase()}**`));
+  return answers.length > 1 ? `The words were ${answers.join(", ")}.` : `The word was ${answers[0]}.`;
+}
 
 /** Reveal the answer. Daily words are hidden behind a spoiler so nobody gets it ruined. */
-function reveal(game: Game): string {
-  const w = game.word.toUpperCase();
-  return game.word_source === "daily" ? `||${w}||` : `**${w}**`;
-}
+const reveal = (game: Game) => answerText(game, game.word_source === "daily");
 
 async function startSolo(ctx: Ctx, setup: Setup): Promise<Reply> {
   const user = getUser(ctx.interaction);
@@ -161,20 +212,21 @@ async function startSolo(ctx: Ctx, setup: Setup): Promise<Reply> {
       ephemeral: true,
     });
   }
-  if (setup.source === "daily" && (await ctx.store.hasPlayedDailySolo(user.id, today(ctx)))) {
-    return reply("You've already played today's daily word. Try `/wordy solo word:Random` for a fresh one.", {
+  if (setup.source === "daily" && (await ctx.store.hasPlayedDailySolo(user.id, today(ctx), setup))) {
+    const which = setup.long || setup.multi ? `${variantName(setup)} daily puzzle` : "daily word";
+    return reply(`You've already played today's ${which}. Try \`word:Random\` for a fresh one.`, {
       ephemeral: true,
     });
   }
 
   const game = newGame(ctx, "solo", setup, "active");
   await ctx.store.createGame(game, user.id);
-  const board = drawBoard([], game.word);
+  const board = drawBoard(game, []);
   return reply(
     lines(
       `**Solo game started** (${wordLabel(game)}). Only you can see this board.\n` +
-        `Guess with \`/guess\`. You get ${MAX_GUESSES} tries.` +
-        (game.hard ? `\n${HARD_NOTE}` : ""),
+        `Guess with \`/guess\`. ${triesText(game)}` +
+        (game.hard ? `\n${hardNote(game)}` : ""),
       board.text,
     ),
     { ephemeral: true, files: board.files },
@@ -203,12 +255,15 @@ async function startShared(ctx: Ctx, mode: "collab" | "vs", setup: Setup): Promi
   if (mode === "collab") {
     const game = newGame(ctx, "collab", setup, "active");
     await ctx.store.createGame(game, TEAM);
-    const board = drawBoard([], game.word, { showBy: true });
+    const board = drawBoard(game, [], { showBy: true });
+    const shares = game.multi
+      ? `Everyone here shares the boards. Find all ${MULTI_WORDS} words in ${game.max_guesses} guesses.`
+      : `Everyone here shares one board and ${game.max_guesses} guesses.`;
     return reply(
       lines(
         `**Collaborative game started** by <@${user.id}> (${wordLabel(game)}).\n` +
-          `Everyone here shares one board and ${MAX_GUESSES} guesses. Use \`/guess\` to play.` +
-          (game.hard ? `\n${HARD_NOTE}` : ""),
+          `${shares} Use \`/guess\` to play.` +
+          (game.hard ? `\n${hardNote(game)}` : ""),
         board.text,
       ),
       { files: board.files },
@@ -225,8 +280,10 @@ async function startShared(ctx: Ctx, mode: "collab" | "vs", setup: Setup): Promi
 function lobbyText(game: Game, players: string[]): string {
   return (
     `**Vs game lobby** hosted by <@${game.host_id}> (${wordLabel(game)}).\n` +
-    "Everyone plays the same word on their own private board. Fewest guesses wins, and ties go to whoever solved it fastest.\n" +
-    (game.hard ? `${HARD_NOTE}\n` : "") +
+    (game.multi
+      ? `Everyone plays the same ${MULTI_WORDS} words on their own private boards. Whoever finds the most words wins, then fewest guesses, then fastest.\n`
+      : "Everyone plays the same word on their own private board. Fewest guesses wins, and ties go to whoever solved it fastest.\n") +
+    (game.hard ? `${hardNote(game)}\n` : "") +
     "\n" +
     `**Players (${players.length}):** ${players.map((p) => `<@${p}>`).join(", ")}\n\n` +
     "Press **Join** to play. The host presses **Start** when everyone's in."
@@ -264,8 +321,8 @@ async function vsStart(ctx: Ctx, gameId: string): Promise<Reply> {
   return updateMessage(
     `**Vs game is on!** (${wordLabel(game)})\n` +
       `**Players:** ${players.map((p) => `<@${p}>`).join(", ")}\n\n` +
-      `The clock is running. Use \`/guess\` to play. Your guesses are private, and you get ${MAX_GUESSES} tries. ` +
-      "Fewest guesses wins, and ties go to the fastest solve.",
+      `The clock is running. Use \`/guess\` to play. Your guesses are private. ${triesText(game)} ` +
+      (game.multi ? "Most words found wins, then fewest guesses, then fastest." : "Fewest guesses wins, and ties go to the fastest solve."),
   );
 }
 
@@ -319,20 +376,20 @@ async function guess(ctx: Ctx, raw: string): Promise<Reply> {
   if (typeof target === "string") return reply(target, { ephemeral: true });
   const { game, board } = target;
 
+  const answers = answersOf(game);
   const word = normalizeGuess(raw);
-  const problem = validateGuess(word);
+  const problem = validateGuess(word, wordLength(variantOf(game)));
   if (problem) return reply(problem, { ephemeral: true });
   if (board.guesses.some((g) => g.word === word)) {
     return reply(`**${word.toUpperCase()}** has already been guessed.`, { ephemeral: true });
   }
   if (game.hard) {
-    const hardProblem = hardModeProblem(word, board.guesses, game.word);
+    const hardProblem = game.multi ? multiHardModeProblem(word, board.guesses, answers) : hardModeProblem(word, board.guesses, answers[0]);
     if (hardProblem) return reply(hardProblem, { ephemeral: true });
   }
 
   const guesses: Guess[] = [...board.guesses, { word, by: user.id, at: ctx.now }];
-  const won = word === game.word;
-  const status = won ? "won" : guesses.length >= MAX_GUESSES ? "lost" : "playing";
+  const status = gameStatus(guesses, answers, game.max_guesses);
 
   const saved = await ctx.store.saveGuess(board, guesses, status, ctx.now);
   if (!saved) return reply("Someone else guessed at the same moment. Check the board and try again.", { ephemeral: true });
@@ -342,51 +399,73 @@ async function guess(ctx: Ctx, raw: string): Promise<Reply> {
   return afterVsGuess(ctx, game, guesses, status);
 }
 
+/** "3/6", "X/5*", or for an unfinished Multi "2/4 words". A * marks a hard-mode score. */
+export function scoreText(game: Game, guesses: Guess[], status: Board["status"]): string {
+  const star = game.hard ? "\\*" : "";
+  if (status === "won") return `${guesses.length}/${game.max_guesses}${star}`;
+  if (game.multi) return `X/${game.max_guesses}${star} (${solvedCount(guesses, answersOf(game))}/${MULTI_WORDS} words)`;
+  return `X/${game.max_guesses}${star}`;
+}
+
+/** In Multi, a note when the latest guess found one of the words without ending the game. */
+function foundNote(game: Game, guesses: Guess[]): string {
+  const last = guesses.at(-1)?.word;
+  if (!game.multi || !last || !answersOf(game).includes(last)) return "";
+  return `✅ Found **${last.toUpperCase()}**!`;
+}
+
+/** Squares-only share for a daily puzzle, so nobody gets spoiled. */
+function shareGrid(game: Game, guesses: Guess[]): string {
+  return game.multi ? renderMultiShare(guesses, answersOf(game)) : renderShareGrid(guesses, game.word);
+}
+
+const winText = (game: Game, n: number) => (game.multi ? `🎉 You found all ${MULTI_WORDS} words in ${n}!` : `🎉 You got it in ${n}!`);
+
 async function afterSoloGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Reply> {
   const user = getUser(ctx.interaction);
-  const board = drawBoard(guesses, game.word);
-  if (status === "playing") return reply(lines(left(guesses), board.text), { ephemeral: true, files: board.files });
+  const board = drawBoard(game, guesses);
+  if (status === "playing") return reply(lines(`${foundNote(game, guesses)} ${left(game, guesses)}`.trim(), board.text), { ephemeral: true, files: board.files });
 
   await ctx.store.finishGame(game.id, ctx.now);
-  // A * marks a hard-mode score.
-  const score = `${status === "won" ? guesses.length : "X"}/${MAX_GUESSES}${game.hard ? "\\*" : ""}`;
-  const headline = `<@${user.id}> played the ${wordLabel(game)}: **${score}**`;
+  const headline = `<@${user.id}> played the ${wordLabel(game)}: **${scoreText(game, guesses, status)}**`;
   if (game.word_source === "random") {
     // A random word is nobody else's puzzle, so show the actual guesses and the answer.
-    const played = drawBoard(guesses, game.word, { playedRowsOnly: true });
-    const answer = status === "lost" ? `The word was **${game.word.toUpperCase()}**.` : "";
+    const played = drawBoard(game, guesses, { playedRowsOnly: true });
+    const answer = status === "lost" ? answerText(game) : "";
     ctx.later(() => followUp(ctx.interaction, lines(`${headline}\n${answer}`.trim(), played.text), { files: played.files }));
   } else {
     // The daily word stays squares-only so nobody gets spoiled.
-    ctx.later(() => followUp(ctx.interaction, `${headline}\n${renderShareGrid(guesses, game.word)}`));
+    ctx.later(() => followUp(ctx.interaction, `${headline}\n${shareGrid(game, guesses)}`));
   }
-  const result = status === "won" ? `🎉 You got it in ${guesses.length}!` : `Out of guesses. The word was **${game.word.toUpperCase()}**.`;
+  const result = status === "won" ? winText(game, guesses.length) : `Out of guesses. ${answerText(game)}`;
   return reply(lines(result, board.text), { ephemeral: true, files: board.files });
 }
 
 async function afterCollabGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Reply> {
   const user = getUser(ctx.interaction);
-  const board = drawBoard(guesses, game.word, { showBy: true });
-  if (status === "playing") return reply(`${left(guesses)}\n${board.text}`.trim(), { files: board.files });
+  const board = drawBoard(game, guesses, { showBy: true });
+  if (status === "playing") return reply(`${`${foundNote(game, guesses)} ${left(game, guesses)}`.trim()}\n${board.text}`.trim(), { files: board.files });
 
   await ctx.store.finishGame(game.id, ctx.now);
   const result =
     status === "won"
-      ? `🎉 Solved in **${guesses.length}/${MAX_GUESSES}**! <@${user.id}> landed the winning guess.`
-      : `Out of guesses. The word was ${reveal(game)}.`;
+      ? `🎉 Solved in **${guesses.length}/${game.max_guesses}**! <@${user.id}> landed the winning guess.`
+      : `Out of guesses. ${reveal(game)}`;
   return reply(lines(result, board.text), { files: board.files });
 }
 
 async function afterVsGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Board["status"]): Promise<Reply> {
   const user = getUser(ctx.interaction);
-  const board = drawBoard(guesses, game.word);
-  if (status === "playing") return reply(lines(left(guesses), board.text), { ephemeral: true, files: board.files });
+  const board = drawBoard(game, guesses);
+  if (status === "playing") return reply(lines(`${foundNote(game, guesses)} ${left(game, guesses)}`.trim(), board.text), { ephemeral: true, files: board.files });
 
   const elapsed = formatDuration(ctx.now - (game.started_at ?? game.created_at));
   const note =
     status === "won"
-      ? `<@${user.id}> solved it in **${guesses.length}/${MAX_GUESSES}** (${elapsed}).`
-      : `<@${user.id}> ran out of guesses.`;
+      ? `<@${user.id}> solved ${game.multi ? "them all" : "it"} in **${guesses.length}/${game.max_guesses}** (${elapsed}).`
+      : game.multi
+        ? `<@${user.id}> ran out of guesses with ${solvedCount(guesses, answersOf(game))}/${MULTI_WORDS} words found.`
+        : `<@${user.id}> ran out of guesses.`;
 
   const boards = await ctx.store.listBoards(game.id);
   const allDone = boards.every((b) => b.status !== "playing");
@@ -398,19 +477,22 @@ async function afterVsGuess(ctx: Ctx, game: Game, guesses: Guess[], status: Boar
     if (announce) await followUp(ctx.interaction, vsResults(game, boards));
   });
 
-  const result = status === "won" ? `🎉 You got it in ${guesses.length} (${elapsed})!` : `Out of guesses. The word was **${game.word.toUpperCase()}**.`;
+  const result = status === "won" ? `${winText(game, guesses.length).slice(0, -1)} (${elapsed})!` : `Out of guesses. ${answerText(game)}`;
   const waiting = allDone ? "That's everyone. Results are coming up." : "Waiting on the other players.";
   return reply(lines(`${result}\n${waiting}`, board.text), { ephemeral: true, files: board.files });
 }
 
 export function vsResults(game: Game, boards: Board[]): string {
   const start = game.started_at ?? game.created_at;
+  const answers = answersOf(game);
   const ranked = rankVs(
     boards.map((b) => {
-      const solved = isSolved(b.guesses, game.word);
+      const wordsSolved = solvedCount(b.guesses, answers);
+      const solved = wordsSolved === answers.length;
       return {
         userId: b.user_id,
         solved,
+        wordsSolved,
         guessCount: b.guesses.length,
         solveMs: solved && b.finished_at ? b.finished_at - start : null,
       };
@@ -419,11 +501,19 @@ export function vsResults(game: Game, boards: Board[]): string {
   const medals = ["🥇", "🥈", "🥉"];
   const lines = ranked.map((r, i) => {
     const place = r.solved ? (medals[i] ?? `${i + 1}.`) : "❌";
-    const detail = r.solved ? `${r.guessCount}/${MAX_GUESSES} in ${formatDuration(r.solveMs ?? 0)}` : `X/${MAX_GUESSES}`;
+    const detail = r.solved
+      ? `${r.guessCount}/${game.max_guesses} in ${formatDuration(r.solveMs ?? 0)}`
+      : game.multi
+        ? `X/${game.max_guesses} (${r.wordsSolved}/${MULTI_WORDS} words)`
+        : `X/${game.max_guesses}`;
     return `${place} <@${r.userId}>: ${detail}`;
   });
-  const winner = ranked[0]?.solved ? `🏆 <@${ranked[0].userId}> wins!` : "Nobody solved it this time.";
-  return `**Vs results** (${wordLabel(game)})\n${lines.join("\n")}\n\n${winner} The word was ${reveal(game)}.`;
+  // In Multi, finding the most words wins even if nobody found them all.
+  const top = ranked[0];
+  const second = ranked[1];
+  const partialWin = game.multi && top && !top.solved && (top.wordsSolved ?? 0) > 0 && (top.wordsSolved ?? 0) > (second?.wordsSolved ?? 0);
+  const winner = top?.solved || partialWin ? `🏆 <@${top.userId}> wins!` : game.multi ? "Nobody won this time." : "Nobody solved it this time.";
+  return `**Vs results** (${wordLabel(game)})\n${lines.join("\n")}\n\n${winner} ${reveal(game)}`;
 }
 
 // ---------- Board and end ----------
@@ -432,8 +522,8 @@ async function showBoard(ctx: Ctx): Promise<Reply> {
   const target = await findTarget(ctx);
   if (typeof target === "string") return reply(target, { ephemeral: true });
   const { game, board } = target;
-  const drawn = drawBoard(board.guesses, game.word, { showBy: game.mode === "collab" });
-  return reply(`**${MODE_NAME[game.mode]} game** (${wordLabel(game)}). ${left(board.guesses)}\n${drawn.text}`.trim(), {
+  const drawn = drawBoard(game, board.guesses, { showBy: game.mode === "collab" });
+  return reply(`**${MODE_NAME[game.mode]} game** (${wordLabel(game)}). ${left(game, board.guesses)}\n${drawn.text}`.trim(), {
     ephemeral: true,
     files: drawn.files,
   });
@@ -448,7 +538,7 @@ async function endGame(ctx: Ctx): Promise<Reply> {
   if (solo) {
     await ctx.store.forfeitRemaining(solo.id, ctx.now);
     await ctx.store.finishGame(solo.id, ctx.now);
-    return reply(`Solo game ended. The word was **${solo.word.toUpperCase()}**.`, { ephemeral: true });
+    return reply(`Solo game ended. ${answerText(solo)}`, { ephemeral: true });
   }
 
   const shared = await ctx.store.getSharedGame(channelId);
@@ -465,23 +555,31 @@ async function endGame(ctx: Ctx): Promise<Reply> {
     return reply(`Vs game ended early by <@${user.id}>.\n\n${vsResults(shared, boards)}`);
   }
   if (shared.mode === "vs") return reply(`<@${user.id}> cancelled the vs lobby.`);
-  return reply(`Collaborative game ended by <@${user.id}>. The word was ${reveal(shared)}.`);
+  return reply(`Collaborative game ended by <@${user.id}>. ${reveal(shared)}`);
 }
 
 // ---------- Stats and leaderboard ----------
 
-async function showStats(ctx: Ctx, playerId?: string): Promise<Reply> {
+/** "daily word" or "Long Multi daily puzzle", for stats titles. */
+const dailyName = (v: Variant) => (v.long || v.multi ? `${variantName(v)} daily puzzle` : "daily word");
+
+async function showStats(ctx: Ctx, playerId: string | undefined, variant: Variant): Promise<Reply> {
   const me = getUser(ctx.interaction).id;
   const userId = playerId || me;
-  const stats = playerStats(userId, await ctx.store.dailyResultsFor(userId), today(ctx));
+  const rows = variant.multi ? MULTI_GUESSES : MAX_GUESSES;
+  const stats = playerStats(userId, await ctx.store.dailyResultsFor(userId, variant), today(ctx), rows);
   if (!stats.played) {
     const who = userId === me ? "You haven't" : `<@${userId}> hasn't`;
-    return reply(`${who} finished a daily game yet. Stats count the daily word in solo and vs games.`, { ephemeral: true });
+    return reply(
+      `${who} finished a ${dailyName(variant)} yet. Stats count daily puzzles in solo and vs games. ` +
+        "Pick Classic, Long, Multi or Long Multi with `/stats mode:`.",
+      { ephemeral: true },
+    );
   }
 
   const avg = stats.avgGuesses === null ? "-" : stats.avgGuesses.toFixed(2);
   const summary =
-    `**Wordy stats for <@${userId}>** (daily word, solo and vs)\n` +
+    `**Wordy stats for <@${userId}>** (${dailyName(variant)}, solo and vs)\n` +
     `Played **${stats.played}** · Win % **${stats.winPct}** · Current streak **${stats.currentStreak}** · ` +
     `Best streak **${stats.maxStreak}** · Average guesses **${avg}**`;
   const highlight = stats.last?.won ? stats.last.guesses : null;
@@ -504,17 +602,18 @@ function distributionText(distribution: number[], highlight: number | null): str
     .join("\n");
 }
 
-async function showLeaderboard(ctx: Ctx, requested: Ranking): Promise<Reply> {
+async function showLeaderboard(ctx: Ctx, requested: Ranking, variant: Variant): Promise<Reply> {
   const guildId = ctx.interaction.guild_id;
   if (!guildId) return reply("The leaderboard only works in a server.", { ephemeral: true });
   const by: Ranking = requested in RANKING_NAME ? requested : "win";
 
-  const stats = allPlayerStats(await ctx.store.dailyResultsInServer(guildId), today(ctx));
+  const maxRows = variant.multi ? MULTI_GUESSES : MAX_GUESSES;
+  const stats = allPlayerStats(await ctx.store.dailyResultsInServer(guildId, variant), today(ctx), maxRows);
   const ranked = rankPlayers(stats, by);
-  const title = `🏆 **Leaderboard: ${RANKING_NAME[by]}** (daily word, solo and vs)`;
+  const title = `🏆 **Leaderboard: ${RANKING_NAME[by]}** (${dailyName(variant)}, solo and vs)`;
   const needs =
     by === "win" ? `-# Needs at least ${MIN_GAMES} daily games.` : by === "avg" ? `-# Needs at least ${MIN_GAMES} daily wins.` : "";
-  const footer = [needs, "-# Pick another ranking with `/leaderboard by:`"].filter(Boolean).join("\n");
+  const footer = [needs, "-# Pick another ranking with `/leaderboard by:`, or another game type with `mode:`"].filter(Boolean).join("\n");
 
   if (!ranked.length) {
     const empty =
@@ -532,7 +631,7 @@ async function showLeaderboard(ctx: Ctx, requested: Ranking): Promise<Reply> {
 }
 
 const help = (timeZone: string) => `**How to play Wordy**
-Guess the hidden 5-letter word in ${MAX_GUESSES} tries. After each guess:
+Guess the hidden 5-letter word in ${MAX_GUESSES} tries (${MAX_GUESSES - 1} in hard mode). After each guess:
 🟩 right letter, right spot · 🟨 in the word, wrong spot · ⬛ not in the word
 
 **Commands**
@@ -545,7 +644,11 @@ Guess the hidden 5-letter word in ${MAX_GUESSES} tries. After each guess:
 \`/stats\`: your daily-word stats (add \`player:\` to see someone else's)
 \`/leaderboard\`: this server's top players by win %, streak, or average guesses
 
-Add \`word:Random\` to \`/wordy solo\` or \`/wordy vs\` for a random word. The default is the daily word, which is the same for everyone and changes at midnight ${timeZoneLabel(timeZone)}.
-Add \`hard:True\` for hard mode: letters you've found must be used in every later guess.
-Stats and the leaderboard count your first finished daily word each day, in solo or vs. Random words and collab games don't count.
+**Options** for \`/wordy solo\`, \`collab\` and \`vs\`:
+\`long:True\`: 6-letter words instead of 5
+\`multi:True\`: find ${MULTI_WORDS} words at once in ${MULTI_GUESSES} guesses. Every guess is played on every board. Works with \`long:True\` too
+\`hard:True\`: one fewer guess (${MAX_GUESSES - 1}, or ${MULTI_GUESSES - 1} in Multi), and letters you've found must be used in every later guess. In Multi, each guess must use all the hints from at least one unsolved board
+\`word:Random\` (solo and vs): a random word. The default is the daily puzzle, which is the same for everyone and changes at midnight ${timeZoneLabel(timeZone)}. Classic, Long, Multi and Long Multi each have their own daily puzzle
+
+Stats and the leaderboard count your first finished daily puzzle each day, in solo or vs, with Classic, Long, Multi and Long Multi kept separate (pick one with \`mode:\`). Random words and collab games don't count.
 If you're in more than one game, \`/guess\` goes to your vs game first, then your solo game, then the channel's collab game.`;
