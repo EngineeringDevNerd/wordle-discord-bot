@@ -39,7 +39,19 @@ const MULTI_TILE = 48;
 const MULTI_TILE_GAP = 5;
 const MULTI_BOARD_GAP = 22;
 const MULTI_COLUMNS = 4;
-const KEYBOARD_W = 10 * KEY_W + 9 * KEY_GAP;
+
+interface KeyStyle {
+  w: number;
+  h: number;
+  gap: number;
+  radius: number;
+  glyph: keyof typeof GLYPHS;
+}
+const KEYS: KeyStyle = { w: KEY_W, h: KEY_H, gap: KEY_GAP, radius: 4, glyph: "small" };
+// Multi keys are split into four corners, so they're drawn much bigger to keep each corner easy to see.
+const MULTI_KEYS: KeyStyle = { w: 76, h: 66, gap: 8, radius: 6, glyph: "big" };
+const keyboardWidth = (k: KeyStyle) => 10 * k.w + 9 * k.gap;
+const keyboardHeight = (k: KeyStyle) => 3 * k.h + 2 * k.gap;
 
 // One fixed palette for every picture, so each tile can be drawn once and reused.
 const PALETTE: RGB[] = [];
@@ -239,21 +251,24 @@ function drawGrid(canvas: Canvas, x: number, y: number, guesses: Guess[], answer
  * letter's state on every board: one board colours the whole key, four boards
  * split it into corners (top left is board 1, top right board 2, and so on).
  */
-function drawKeyboard(canvas: Canvas, top: number, statesFor: (ch: string) => (Mark | undefined)[]): void {
-  const small = GLYPHS.small.size;
+function drawKeyboard(canvas: Canvas, top: number, statesFor: (ch: string) => (Mark | undefined)[], k: KeyStyle = KEYS): void {
+  const KEY_W = k.w;
+  const KEY_H = k.h;
+  const KEY_GAP = k.gap;
+  const glyph = GLYPHS[k.glyph].size;
   KEYBOARD_ROWS.forEach((keys, r) => {
     const rowW = keys.length * KEY_W + (keys.length - 1) * KEY_GAP;
     const startX = Math.floor((canvas.width - rowW) / 2);
     const y = top + r * (KEY_H + KEY_GAP);
     [...keys].forEach((ch, i) => {
       const states = statesFor(ch);
-      const key = block(`key:${ch}:${states.map((s) => s ?? "unused").join(",")}`, KEY_W, KEY_H, (c) => {
+      const key = block(`key:${KEY_W}:${ch}:${states.map((s) => s ?? "unused").join(",")}`, KEY_W, KEY_H, (c) => {
         if (states.length === 1) {
           const state = states[0];
           const bg = state ? FILL[state] : COLORS.keyUnused;
           const fg = state === "absent" ? COLORS.keyAbsentLetter : COLORS.letter;
-          c.roundRect(0, 0, KEY_W, KEY_H, 4, bg);
-          c.letter(maskFor("small", ch), small, 0, 0, KEY_W, KEY_H, fg, bg);
+          c.roundRect(0, 0, KEY_W, KEY_H, k.radius, bg);
+          c.letter(maskFor(k.glyph, ch), glyph, 0, 0, KEY_W, KEY_H, fg, bg);
           return;
         }
         const halfW = KEY_W / 2;
@@ -264,19 +279,18 @@ function drawKeyboard(canvas: Canvas, top: number, statesFor: (ch: string) => (M
         };
         for (let py = 0; py < KEY_H; py++) {
           for (let px = 0; px < KEY_W; px++) {
-            if (!outsideCorner(px, py, KEY_W, KEY_H, 4)) c.pixels[py * KEY_W + px] = colorIndex(bgAt(px, py));
+            if (!outsideCorner(px, py, KEY_W, KEY_H, k.radius)) c.pixels[py * KEY_W + px] = colorIndex(bgAt(px, py));
           }
         }
         // A letter ruled out on every board gets dimmed, like on a single board.
         const fg = states.every((s) => s === "absent") ? COLORS.keyAbsentLetter : COLORS.letter;
-        c.letterOver(maskFor("small", ch), small, 0, 0, KEY_W, KEY_H, fg, bgAt);
+        c.letterOver(maskFor(k.glyph, ch), glyph, 0, 0, KEY_W, KEY_H, fg, bgAt);
       });
       canvas.blit(key, startX + i * (KEY_W + KEY_GAP), y);
     });
   });
 }
 
-const KEYBOARD_H = 3 * KEY_H + 2 * KEY_GAP;
 
 /** Draw the board as a PNG. */
 export function boardPicture(opts: BoardPictureOptions): Uint8Array {
@@ -286,8 +300,8 @@ export function boardPicture(opts: BoardPictureOptions): Uint8Array {
 
   const boardW = gridWidth(answer.length, BIG_TILES);
   const boardH = gridHeight(rows, BIG_TILES);
-  const width = (keyboard ? Math.max(boardW, KEYBOARD_W) : boardW) + 2 * PAD;
-  const height = PAD + boardH + (keyboard ? SECTION_GAP + KEYBOARD_H : 0) + PAD;
+  const width = (keyboard ? Math.max(boardW, keyboardWidth(KEYS)) : boardW) + 2 * PAD;
+  const height = PAD + boardH + (keyboard ? SECTION_GAP + keyboardHeight(KEYS) : 0) + PAD;
   const canvas = new Canvas(width, height);
 
   drawGrid(canvas, Math.floor((width - boardW) / 2), PAD, guesses, answer, rows, playing, BIG_TILES);
@@ -319,8 +333,8 @@ export function multiPicture(opts: MultiPictureOptions): Uint8Array {
   const gridW = columns * boardW + (columns - 1) * MULTI_BOARD_GAP;
   const gridRows = Math.ceil(answers.length / columns);
   const gridH = gridRows * boardH + (gridRows - 1) * MULTI_BOARD_GAP;
-  const width = (keyboard ? Math.max(gridW, KEYBOARD_W) : gridW) + 2 * PAD;
-  const height = PAD + gridH + (keyboard ? SECTION_GAP + KEYBOARD_H : 0) + PAD;
+  const width = (keyboard ? Math.max(gridW, keyboardWidth(MULTI_KEYS)) : gridW) + 2 * PAD;
+  const height = PAD + gridH + (keyboard ? SECTION_GAP + keyboardHeight(MULTI_KEYS) : 0) + PAD;
   const canvas = new Canvas(width, height);
 
   const left = Math.floor((width - gridW) / 2);
@@ -331,7 +345,7 @@ export function multiPicture(opts: MultiPictureOptions): Uint8Array {
   });
   if (keyboard) {
     const states = answers.map((a) => letterStates(boardGuesses(guesses, a), a));
-    drawKeyboard(canvas, PAD + gridH + SECTION_GAP, (ch) => states.map((s) => s[ch]));
+    drawKeyboard(canvas, PAD + gridH + SECTION_GAP, (ch) => states.map((s) => s[ch]), MULTI_KEYS);
   }
   return encodePng(canvas);
 }
