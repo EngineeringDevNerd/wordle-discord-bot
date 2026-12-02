@@ -312,16 +312,14 @@ const KEYCAPS = ["0️⃣", "1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣
 
 /**
  * Spoiler-free Multi summary: which guess solved each word (🟥 if it wasn't),
- * laid out 2 by 2 like the boards.
+ * in one row, left to right like the boards.
  */
 export function renderMultiShare(guesses: Guess[], answers: string[]): string {
   const cells = answers.map((a) => {
     const n = guesses.findIndex((g) => g.word === a);
     return n === -1 ? "🟥" : (KEYCAPS[n + 1] ?? `${n + 1}`);
   });
-  const rows: string[] = [];
-  for (let i = 0; i < cells.length; i += 2) rows.push(cells.slice(i, i + 2).join(""));
-  return rows.join("\n");
+  return cells.join("");
 }
 
 /** The best result seen so far for each letter (green beats yellow beats grey). */
