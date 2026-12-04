@@ -243,6 +243,13 @@ async function startSolo(ctx: Ctx, setup: Setup): Promise<Reply> {
   );
 }
 
+const alreadyRunning = (mode: Mode) =>
+  reply(
+    `There's already a ${MODE_NAME[mode].toLowerCase()} game in this channel. ` +
+      "Finish it first, or the host can stop it with `/wordy end`.",
+    { ephemeral: true },
+  );
+
 async function startShared(ctx: Ctx, mode: "collab" | "vs", setup: Setup): Promise<Reply> {
   const user = getUser(ctx.interaction);
   const channelId = getChannelId(ctx.interaction);
@@ -254,17 +261,14 @@ async function startShared(ctx: Ctx, mode: "collab" | "vs", setup: Setup): Promi
       await ctx.store.forfeitRemaining(existing.id, ctx.now);
       await ctx.store.finishGame(existing.id, ctx.now);
     } else {
-      return reply(
-        `There's already a ${MODE_NAME[existing.mode].toLowerCase()} game in this channel. ` +
-          "Finish it first, or the host can stop it with `/wordy end`.",
-        { ephemeral: true },
-      );
+      return alreadyRunning(existing.mode);
     }
   }
 
   if (mode === "collab") {
     const game = newGame(ctx, "collab", setup, "active");
-    await ctx.store.createGame(game, TEAM);
+    // Someone else may have started one since we checked, if both requests were in flight together.
+    if (!(await ctx.store.createGame(game, TEAM))) return alreadyRunning((await ctx.store.getSharedGame(channelId))?.mode ?? "collab");
     const board = drawBoard(game, [], { showBy: true });
     const shares = game.multi
       ? `Everyone here shares the boards. Find all ${MULTI_WORDS} words in ${game.max_guesses} guesses.`
@@ -281,7 +285,7 @@ async function startShared(ctx: Ctx, mode: "collab" | "vs", setup: Setup): Promi
   }
 
   const game = newGame(ctx, "vs", setup, "lobby");
-  await ctx.store.createGame(game, user.id);
+  if (!(await ctx.store.createGame(game, user.id))) return alreadyRunning((await ctx.store.getSharedGame(channelId))?.mode ?? "vs");
   return reply(lobbyText(game, [user.id]), { components: lobbyButtons(game.id) });
 }
 
