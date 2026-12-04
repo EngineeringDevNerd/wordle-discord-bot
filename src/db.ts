@@ -1,7 +1,7 @@
 // Database access. Every query the bot makes lives here.
 
 import type { Guess, Variant } from "./game";
-import type { DailyResult } from "./stats";
+import type { CollabResult, DailyResult } from "./stats";
 
 export type Mode = "solo" | "collab" | "vs";
 export type GameStatus = "lobby" | "active" | "finished";
@@ -211,6 +211,60 @@ export class Store {
       .all<DailyRow>();
     return results.map(toDailyResult);
   }
+
+  /** Every finished collab game one player guessed in, any type, in any server. */
+  async collabResultsFor(userId: string): Promise<CollabGameResult[]> {
+    const { results } = await this.db
+      .prepare(
+        `${COLLAB_RESULTS} AND EXISTS (SELECT 1 FROM json_each(b.guesses) j WHERE json_extract(j.value, '$.by') = ?)`,
+      )
+      .bind(userId)
+      .all<CollabRow>();
+    return results.map(toCollabResult);
+  }
+
+  /** Every finished collab game of one type in this server. */
+  async collabResultsInServer(guildId: string, type: CollabType): Promise<CollabGameResult[]> {
+    const { results } = await this.db
+      .prepare(`${COLLAB_RESULTS} AND g.guild_id = ? AND g.long = ? AND g.multi = ? AND g.hard = ?`)
+      .bind(guildId, +type.long, +type.multi, +type.hard)
+      .all<CollabRow>();
+    return results.map(toCollabResult);
+  }
+}
+
+/** A collab game type: Classic, Long, Multi or Long Multi, each in normal or hard mode. */
+export interface CollabType extends Variant {
+  hard: boolean;
+}
+
+export interface CollabGameResult extends CollabResult {
+  type: CollabType;
+}
+
+// Finished collab games (won, or lost by running out or being ended early).
+const COLLAB_RESULTS = `
+  SELECT g.long, g.multi, g.hard, b.status, b.guess_count, b.guesses
+  FROM boards b JOIN games g ON g.id = b.game_id
+  WHERE g.mode = 'collab' AND b.user_id = '${TEAM}' AND b.status IN ('won','lost')`;
+
+interface CollabRow {
+  long: number;
+  multi: number;
+  hard: number;
+  status: BoardStatus;
+  guess_count: number;
+  guesses: string;
+}
+
+function toCollabResult(r: CollabRow): CollabGameResult {
+  const guesses = JSON.parse(r.guesses) as Guess[];
+  return {
+    type: { long: !!r.long, multi: !!r.multi, hard: !!r.hard },
+    players: [...new Set(guesses.map((g) => g.by))],
+    won: r.status === "won",
+    guesses: r.guess_count,
+  };
 }
 
 // Daily solo and vs games only. A vs lobby that never started doesn't count.

@@ -5,13 +5,16 @@ import {
   isSolved, maxGuessesFor, multiHardModeProblem, normalizeGuess, randomWords, rankVs, renderBoard, renderKeyboard,
   renderMultiShare, renderShareGrid, solvedCount, timeZoneLabel, validateGuess, variantName, wordLength, type Guess, type Variant,
 } from "./game";
-import { STALE_MS, Store, TEAM, answersOf, variantOf, type Board, type Game, type Mode } from "./db";
+import { STALE_MS, Store, TEAM, answersOf, variantOf, type Board, type CollabGameResult, type CollabType, type Game, type Mode } from "./db";
 import {
   button, canModerate, followUp, getChannelId, getUser, readOptions, reply, row, updateMessage,
   type FileUpload, type Interaction, type Reply,
 } from "./discord";
 import { boardPicture, multiPicture, statsPicture } from "./image";
-import { MIN_GAMES, RANKING_NAME, allPlayerStats, playerStats, rankPlayers, rankingValue, type Ranking } from "./stats";
+import {
+  MIN_GAMES, RANKING_NAME, allCollabStats, allPlayerStats, collabRankingValue, collabStats, playerStats, rankCollab, rankPlayers,
+  rankingValue, type CollabRanking, type Ranking,
+} from "./stats";
 
 export interface Ctx {
   store: Store;
@@ -95,8 +98,15 @@ export async function handleCommand(ctx: Ctx): Promise<Reply> {
   const { sub, values } = readOptions(data.options);
 
   if (data.name === "guess") return guess(ctx, values.word ?? "");
-  if (data.name === "stats") return showStats(ctx, values.player, readVariant(values.mode));
-  if (data.name === "leaderboard") return showLeaderboard(ctx, (values.by as Ranking) ?? "win", readVariant(values.mode));
+  if (data.name === "stats") {
+    if (values.collab === "true") return showCollabStats(ctx, values.player, values.mode ? readVariant(values.mode) : null);
+    return showStats(ctx, values.player, readVariant(values.mode));
+  }
+  if (data.name === "leaderboard") {
+    const by = (values.by as Ranking) ?? "win";
+    if (values.collab === "true") return showCollabLeaderboard(ctx, by, { ...readVariant(values.mode), hard: values.hard === "true" });
+    return showLeaderboard(ctx, by, readVariant(values.mode));
+  }
   // "wordle" was the command's old name. Accept it until Discord drops it.
   if (data.name !== "wordy" && data.name !== "wordle") return reply("I don't know that command.", { ephemeral: true });
 
@@ -630,6 +640,72 @@ async function showLeaderboard(ctx: Ctx, requested: Ranking, variant: Variant): 
   return reply(lines(title, rows.join("\n"), footer));
 }
 
+// ---------- Collab stats ----------
+
+/** "Classic", "Long Multi hard", and so on. */
+export const collabTypeName = (t: CollabType) => `${variantName(t)}${t.hard ? " hard" : ""}`;
+
+/** Every collab type, in the order /stats lists them. */
+const COLLAB_TYPES: CollabType[] = [false, true].flatMap((long) =>
+  [false, true].flatMap((multi) => [false, true].map((hard) => ({ long, multi, hard }))),
+).sort((a, b) => +a.multi - +b.multi || +a.long - +b.long || +a.hard - +b.hard);
+
+const sameType = (a: CollabType, b: CollabType) => a.long === b.long && a.multi === b.multi && a.hard === b.hard;
+
+/** One line per collab type the player has finished, or null if they haven't played any. */
+export function collabStatsLines(userId: string, results: CollabGameResult[], only: Variant | null): string | null {
+  const out: string[] = [];
+  for (const type of COLLAB_TYPES) {
+    if (only && (type.long !== only.long || type.multi !== only.multi)) continue;
+    const s = collabStats(userId, results.filter((r) => sameType(r.type, type)));
+    if (!s.played) continue;
+    const avg = s.avgGuesses === null ? "-" : s.avgGuesses.toFixed(2);
+    out.push(
+      `**${collabTypeName(type)}**: Played **${s.played}** · Wins **${s.wins}** · Win % **${s.winPct}** · Average guesses **${avg}**`,
+    );
+  }
+  return out.length ? out.join("\n") : null;
+}
+
+async function showCollabStats(ctx: Ctx, playerId: string | undefined, only: Variant | null): Promise<Reply> {
+  const me = getUser(ctx.interaction).id;
+  const userId = playerId || me;
+  const body = collabStatsLines(userId, await ctx.store.collabResultsFor(userId), only);
+  if (!body) {
+    const who = userId === me ? "You haven't" : `<@${userId}> hasn't`;
+    const which = only ? `${variantName(only)} ` : "";
+    return reply(`${who} guessed in a finished ${which}collab game yet. Everyone who makes a guess gets the team's result.`, {
+      ephemeral: true,
+    });
+  }
+  return reply(
+    lines(
+      `**Wordy collab stats for <@${userId}>**`,
+      body,
+      "-# Counts every finished collab game you guessed in. Average guesses is the team's total in games won.",
+    ),
+  );
+}
+
+async function showCollabLeaderboard(ctx: Ctx, requested: Ranking, type: CollabType): Promise<Reply> {
+  const guildId = ctx.interaction.guild_id;
+  if (!guildId) return reply("The leaderboard only works in a server.", { ephemeral: true });
+  if (requested === "streak" || requested === "best") {
+    return reply("Collab games don't have streaks. Rank collab by win % or average guesses.", { ephemeral: true });
+  }
+  const by: CollabRanking = requested === "avg" ? "avg" : "win";
+
+  const ranked = rankCollab(allCollabStats(await ctx.store.collabResultsInServer(guildId, type)), by);
+  const title = `🏆 **Collab leaderboard: ${RANKING_NAME[by]}** (${collabTypeName(type)})`;
+  const needs = by === "win" ? `-# Needs at least ${MIN_GAMES} collab games.` : `-# Needs at least ${MIN_GAMES} collab wins.`;
+  const footer = [needs, "-# Pick another ranking with `by:`, game type with `mode:`, or hard-mode collab with `hard:True`"].join("\n");
+  if (!ranked.length) return reply(lines(title, "Nobody has played enough of these collab games yet.", footer));
+
+  const medals = ["🥇", "🥈", "🥉"];
+  const rows = ranked.map((s, i) => `${medals[i] ?? `${i + 1}.`} <@${s.userId}>: ${collabRankingValue(s, by)}`);
+  return reply(lines(title, rows.join("\n"), footer));
+}
+
 const help = (timeZone: string) => `**How to play Wordy**
 Guess the hidden 5-letter word in ${MAX_GUESSES} tries (${MAX_GUESSES - 1} in hard mode). After each guess:
 🟩 right letter, right spot · 🟨 in the word, wrong spot · ⬛ not in the word
@@ -643,6 +719,7 @@ Guess the hidden 5-letter word in ${MAX_GUESSES} tries (${MAX_GUESSES - 1} in ha
 \`/wordy end\`: give up your solo game, or (host or moderator) end the channel's game
 \`/stats\`: your daily-word stats (add \`player:\` to see someone else's)
 \`/leaderboard\`: this server's top players by win %, streak, or average guesses
+\`/stats collab:True\` and \`/leaderboard collab:True\`: collab game stats (add \`hard:True\` on the leaderboard for hard-mode collab)
 
 **Options** for \`/wordy solo\`, \`collab\` and \`vs\`:
 \`long:True\`: 6-letter words instead of 5
@@ -650,5 +727,5 @@ Guess the hidden 5-letter word in ${MAX_GUESSES} tries (${MAX_GUESSES - 1} in ha
 \`hard:True\`: one fewer guess (${MAX_GUESSES - 1}, or ${MULTI_GUESSES - 1} in Multi), and letters you've found must be used in every later guess. In Multi, each guess must use all the hints from at least one unsolved board
 \`word:Random\` (solo and vs): a random word. The default is the daily puzzle, which is the same for everyone and changes at midnight ${timeZoneLabel(timeZone)}. Classic, Long, Multi and Long Multi each have their own daily puzzle
 
-Stats and the leaderboard count your first finished daily puzzle each day, in solo or vs, with Classic, Long, Multi and Long Multi kept separate (pick one with \`mode:\`). Random words and collab games don't count.
+Stats and the leaderboard count your first finished daily puzzle each day, in solo or vs, with Classic, Long, Multi and Long Multi kept separate (pick one with \`mode:\`). Random words and collab games don't count there. Collab games have their own stats instead: everyone who guesses gets the team's win or loss, with each type (and hard mode) kept separate. No streaks, since collab is always a random word.
 If you're in more than one game, \`/guess\` goes to your vs game first, then your solo game, then the channel's collab game.`;

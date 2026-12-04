@@ -141,3 +141,66 @@ export function rankingValue(s: PlayerStats, by: Ranking): string {
       return `**${(s.avgGuesses ?? 0).toFixed(2)}** (${plural(s.wins, "win")})`;
   }
 }
+
+// ---------- Collab stats ----------
+//
+// Collab games have their own stats, kept apart from the daily ones above so
+// they never change anyone's solo or vs numbers. Everyone who made at least
+// one guess on the shared board gets the game's result: a win if the team
+// solved it, a loss if it ran out of guesses or was ended early. Collab is
+// always a random word, so there are no streaks. Each type (Classic, Long,
+// Multi, Long Multi, and hard mode of each) is tracked separately.
+
+/** One finished collab game. */
+export interface CollabResult {
+  /** Everyone who guessed at least once. */
+  players: string[];
+  won: boolean;
+  /** Guesses the team used. */
+  guesses: number;
+}
+
+export interface CollabStats {
+  userId: string;
+  played: number;
+  wins: number;
+  /** 0-100, rounded. */
+  winPct: number;
+  /** Average team guesses in games won, or null with no wins. */
+  avgGuesses: number | null;
+}
+
+export function collabStats(userId: string, results: CollabResult[]): CollabStats {
+  const games = results.filter((r) => r.players.includes(userId));
+  const won = games.filter((r) => r.won);
+  const total = won.reduce((sum, r) => sum + r.guesses, 0);
+  return {
+    userId,
+    played: games.length,
+    wins: won.length,
+    winPct: games.length ? Math.round((won.length / games.length) * 100) : 0,
+    avgGuesses: won.length ? total / won.length : null,
+  };
+}
+
+export function allCollabStats(results: CollabResult[]): CollabStats[] {
+  const users = [...new Set(results.flatMap((r) => r.players))];
+  return users.map((u) => collabStats(u, results));
+}
+
+/** Collab has no streaks, so it ranks by win % or average guesses. */
+export type CollabRanking = "win" | "avg";
+
+export function rankCollab(stats: CollabStats[], by: CollabRanking): CollabStats[] {
+  const pick = (keep: (s: CollabStats) => boolean, order: (a: CollabStats, b: CollabStats) => number) =>
+    stats.filter(keep).sort(order).slice(0, LEADERBOARD_SIZE);
+  return by === "avg"
+    ? pick((s) => s.wins >= MIN_GAMES, (a, b) => (a.avgGuesses ?? Infinity) - (b.avgGuesses ?? Infinity) || b.wins - a.wins)
+    : pick((s) => s.played >= MIN_GAMES, (a, b) => b.winPct - a.winPct || b.played - a.played);
+}
+
+export function collabRankingValue(s: CollabStats, by: CollabRanking): string {
+  return by === "avg"
+    ? `**${(s.avgGuesses ?? 0).toFixed(2)}** (${plural(s.wins, "win")})`
+    : `**${s.winPct}%** (${plural(s.wins, "win")} in ${plural(s.played, "game")})`;
+}

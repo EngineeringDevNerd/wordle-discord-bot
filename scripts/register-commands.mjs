@@ -68,6 +68,20 @@ const modeChoice = {
   ],
 };
 
+// Collab games have their own stats, separate from the daily ones.
+const collabChoice = {
+  name: "collab",
+  description: "Show collab-game stats instead of daily ones. Default: off",
+  type: BOOLEAN,
+  required: false,
+};
+const collabHardChoice = {
+  name: "hard",
+  description: "Collab only: hard-mode collab games, which are ranked separately. Default: off",
+  type: BOOLEAN,
+  required: false,
+};
+
 const commands = [
   {
     name: "wordy",
@@ -90,7 +104,7 @@ const commands = [
   {
     name: "stats",
     description: "Daily-word stats: win %, streaks, and guess distribution",
-    options: [{ name: "player", description: "Whose stats to show. Default: yours", type: USER, required: false }, modeChoice],
+    options: [{ name: "player", description: "Whose stats to show. Default: yours", type: USER, required: false }, modeChoice, collabChoice],
   },
   {
     name: "leaderboard",
@@ -109,6 +123,8 @@ const commands = [
         ],
       },
       modeChoice,
+      collabChoice,
+      collabHardChoice,
     ],
   },
 ];

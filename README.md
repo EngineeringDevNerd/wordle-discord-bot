@@ -32,6 +32,7 @@ The bot runs on Cloudflare Workers and stores games in Cloudflare D1. Both are f
 | `/wordy help` | How to play |
 | `/stats` | Your daily-word stats and guess distribution. Add `player:` to see someone else's, and `mode:` for Long, Multi or Long Multi |
 | `/leaderboard` | This server's top players. Add `by:` to rank by win %, current streak, best streak, or average guesses, and `mode:` for Long, Multi or Long Multi |
+| `/stats collab:True`, `/leaderboard collab:True` | Collab-game stats, kept separate from daily stats (see below) |
 
 Add `word:Random` to `/wordy solo` or `/wordy vs` for a random word. Leave it off for the daily word.
 
@@ -58,6 +59,17 @@ A few rules worth knowing:
 - **Average guesses** counts games you won.
 - Win % needs at least 3 daily games, and average guesses at least 3 wins, before you show up on that leaderboard. That way one lucky game can't top it.
 - The leaderboard lists everyone who has played the daily word in that server.
+
+### Collab stats
+
+Collab games have their own stats, kept fully separate from the daily ones above.
+
+- `/stats collab:True` shows your collab stats: games played, wins, win %, and average guesses, one line per game type. Add `mode:` to see just one type, or `player:` for someone else.
+- `/leaderboard collab:True` ranks this server's collab players by win % or average guesses (`by:`). Add `mode:` and `hard:True` to pick the game type.
+- Everyone who made at least one guess in a finished collab game gets the team's result: a win if the board was solved, a loss if it ran out of guesses or was ended early.
+- Classic, Long, Multi and Long Multi are tracked separately, and so is hard mode of each.
+- Average guesses is the team's total guesses in games won. There are no streaks, since collab is always a random word.
+- The same minimums apply: 3 collab games for win %, 3 collab wins for average guesses.
 
 ---
 
