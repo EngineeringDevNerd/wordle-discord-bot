@@ -719,7 +719,7 @@ Guess the hidden 5-letter word in ${MAX_GUESSES} tries (${MAX_GUESSES - 1} in ha
 \`/wordy end\`: give up your solo game, or (host or moderator) end the channel's game
 \`/stats\`: your daily-word stats (add \`player:\` to see someone else's)
 \`/leaderboard\`: this server's top players by win %, streak, or average guesses
-\`/stats collab:True\` and \`/leaderboard collab:True\`: collab game stats (add \`hard:True\` on the leaderboard for hard-mode collab)
+Add \`collab:True\` to either for collab game stats
 
 **Options** for \`/wordy solo\`, \`collab\` and \`vs\`:
 \`long:True\`: 6-letter words instead of 5
@@ -727,5 +727,5 @@ Guess the hidden 5-letter word in ${MAX_GUESSES} tries (${MAX_GUESSES - 1} in ha
 \`hard:True\`: one fewer guess (${MAX_GUESSES - 1}, or ${MULTI_GUESSES - 1} in Multi), and letters you've found must be used in every later guess. In Multi, each guess must use all the hints from at least one unsolved board
 \`word:Random\` (solo and vs): a random word. The default is the daily puzzle, which is the same for everyone and changes at midnight ${timeZoneLabel(timeZone)}. Classic, Long, Multi and Long Multi each have their own daily puzzle
 
-Stats and the leaderboard count your first finished daily puzzle each day, in solo or vs, with Classic, Long, Multi and Long Multi kept separate (pick one with \`mode:\`). Random words and collab games don't count there. Collab games have their own stats instead: everyone who guesses gets the team's win or loss, with each type (and hard mode) kept separate. No streaks, since collab is always a random word.
+Stats and the leaderboard count your first finished daily puzzle each day, in solo or vs, with Classic, Long, Multi and Long Multi kept separate (pick one with \`mode:\`). Random words don't count. Collab stats are separate: everyone who guesses gets the team's result, each type and hard mode tracked on its own.
 If you're in more than one game, \`/guess\` goes to your vs game first, then your solo game, then the channel's collab game.`;
