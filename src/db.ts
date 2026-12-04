@@ -61,22 +61,34 @@ function toBoard(row: BoardRow): Board {
 export class Store {
   constructor(private db: D1Database) {}
 
-  async createGame(game: Game, firstBoardUser: string): Promise<void> {
-    await this.db.batch([
+  /**
+   * Save a new game and its first board. A collab or vs game is only saved if
+   * the channel has no collab or vs game running, checked in the same
+   * statement, so two people starting one at the same moment can't both get
+   * one. Returns false if the game wasn't saved because one was already running.
+   */
+  async createGame(game: Game, firstBoardUser: string): Promise<boolean> {
+    const shared = game.mode !== "solo";
+    const [inserted] = await this.db.batch([
       this.db
         .prepare(
           `INSERT INTO games (id, mode, guild_id, channel_id, host_id, word, word_source, day, status, created_at, started_at, ended_at, hard, long, multi, max_guesses)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+           WHERE ? = 0 OR NOT EXISTS (
+             SELECT 1 FROM games WHERE channel_id = ? AND mode IN ('collab','vs') AND status IN ('lobby','active')
+           )`,
         )
         .bind(
           game.id, game.mode, game.guild_id, game.channel_id, game.host_id, game.word,
           game.word_source, game.day, game.status, game.created_at, game.started_at, game.ended_at, game.hard,
           game.long, game.multi, game.max_guesses,
+          +shared, game.channel_id,
         ),
       this.db
-        .prepare(`INSERT INTO boards (game_id, user_id, joined_at) VALUES (?, ?, ?)`)
-        .bind(game.id, firstBoardUser, game.created_at),
+        .prepare(`INSERT INTO boards (game_id, user_id, joined_at) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM games WHERE id = ?)`)
+        .bind(game.id, firstBoardUser, game.created_at, game.id),
     ]);
+    return inserted.meta.changes > 0;
   }
 
   async getGame(id: string): Promise<Game | null> {
